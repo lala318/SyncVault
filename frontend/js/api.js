@@ -146,6 +146,46 @@
     });
   }
 
+  /* ----------------------------- 后端 DTO → 前端视图模型 ----------------------------- */
+  // 后端只返回 operatorId，前端展示需要名字：匹配当前操作员则显示姓名，否则显示「操作员 #id」
+  function operatorName(id) {
+    var op = cfg.operator || {};
+    if (id == null) return '';
+    return Number(id) === Number(op.id) && op.name ? op.name : '操作员 #' + id;
+  }
+
+  function signed(n) {
+    n = Number(n) || 0;
+    return (n > 0 ? '+' : '') + n;
+  }
+
+  // 单据：补齐 operatorName / completedAt / shippedAt（幂等，Mock 模式下原样返回）
+  function normalizeOrder(o) {
+    if (!o || typeof o !== 'object') return o;
+    if (o.operatorName === undefined) o.operatorName = operatorName(o.operatorId);
+    if (o.status === 'Completed' && !o.completedAt) o.completedAt = o.updatedAt;
+    if ((o.status === 'InTransit' || (o.status === 'Completed' && o.orderType === 'Transfer')) && !o.shippedAt) {
+      o.shippedAt = o.updatedAt;
+    }
+    return o;
+  }
+
+  // 流水：后端字段 availableDelta/lockedDelta/availableAfter/lockedAfter → 前端 changeQty/afterQty/remark
+  function normalizeLog(l) {
+    if (!l || typeof l !== 'object' || l.availableDelta === undefined) return l;
+    var a = Number(l.availableDelta) || 0;
+    var k = Number(l.lockedDelta) || 0;
+    if (l.changeQty === undefined) l.changeQty = a !== 0 ? a : k;
+    if (l.afterQty === undefined) l.afterQty = l.availableAfter;
+    if (l.operatorName === undefined) l.operatorName = operatorName(l.operatorId);
+    if (!l.remark) l.remark = '可用 ' + signed(a) + ' · 锁定 ' + signed(k) + '（锁定后 ' + l.lockedAfter + '）';
+    return l;
+  }
+
+  function mapList(fn) {
+    return function (data) { return Array.isArray(data) ? data.map(fn) : data; };
+  }
+
   var api = {
     ensureMode: ensureMode,
     getMode: function () { return mode; },
@@ -172,7 +212,7 @@
       params = params || {};
       return request('GET', '/inventory-logs', {
         query: { warehouseId: params.warehouseId, productId: params.productId }
-      });
+      }).then(mapList(normalizeLog));
     },
 
     /* 单据 */
@@ -180,16 +220,17 @@
       params = params || {};
       return request('GET', '/orders', {
         query: { warehouseId: params.warehouseId, status: params.status }
-      });
+      }).then(mapList(normalizeOrder));
     },
     createOrder: function (payload) {
-      return request('POST', '/orders', { body: payload });
+      return request('POST', '/orders', { body: payload }).then(normalizeOrder);
     },
     updateOrderStatus: function (orderId, targetStatus, operatorId) {
       return request('PATCH', '/orders/' + encodeURIComponent(orderId) + '/status', {
         body: { targetStatus: targetStatus, operatorId: operatorId }
-      });
-    }
+      }).then(normalizeOrder);
+    },
+    normalizeOrder: normalizeOrder
   };
 
   window.SV = window.SV || {};

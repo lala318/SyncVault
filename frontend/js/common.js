@@ -160,7 +160,8 @@
   var ORDER_STATUS = {
     Pending: { label: '待处理', tone: 'warning', icon: 'clock' },
     InTransit: { label: '在途', tone: 'info', icon: 'truck' },
-    Completed: { label: '已完成', tone: 'success', icon: 'checkCircle' }
+    Completed: { label: '已完成', tone: 'success', icon: 'checkCircle' },
+    Cancelled: { label: '已取消', tone: 'neutral', icon: 'info' }
   };
 
   var ORDER_TYPE = {
@@ -173,7 +174,12 @@
     Inbound: { label: '入库', tone: 'success' },
     Outbound: { label: '出库', tone: 'danger' },
     TransferOut: { label: '调拨出库', tone: 'violet' },
-    TransferIn: { label: '调拨入库', tone: 'info' }
+    TransferIn: { label: '调拨入库', tone: 'info' },
+    // 真实后端流水类型（docs/API.md：Lock | Unlock | Deduct | Receive）
+    Lock: { label: '锁定库存', tone: 'warning' },
+    Unlock: { label: '释放锁定', tone: 'neutral' },
+    Deduct: { label: '出库扣减', tone: 'danger' },
+    Receive: { label: '入库/签收', tone: 'success' }
   };
 
   /* ----------------------------- Toast ----------------------------- */

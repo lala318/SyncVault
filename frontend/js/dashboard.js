@@ -592,6 +592,8 @@
     state.warehouses.forEach(function (w) {
       rt.joinWarehouseGroup(w.id).catch(function () { /* ignore */ });
     });
+    // 低库存告警只推送给管理组
+    if (rt.joinManagerGroup) rt.joinManagerGroup().catch(function () { /* ignore */ });
   }
 
   function setBtnLoading(btn, loading, label) {

@@ -209,6 +209,8 @@
     state.warehouses.forEach(function (w) {
       rt.joinWarehouseGroup(w.id).catch(function () { /* ignore */ });
     });
+    // 低库存告警只推送给管理组
+    if (rt.joinManagerGroup) rt.joinManagerGroup().catch(function () { /* ignore */ });
   }
 
   // 实时事件触发的静默刷新（合并短时间内的多次事件）
@@ -301,11 +303,14 @@
 
   function actionCell(order) {
     if (order.status === 'Completed') {
-      return '<span class="order-done-text">' + icon('checkCircle') + (order.orderType === 'Inbound' ? '已入库' : '已签收') + '</span>';
+      return '<span class="order-done-text">' + icon('checkCircle') + (order.orderType === 'Inbound' ? '已入库' : (order.orderType === 'Outbound' ? '已出库' : '已签收')) + '</span>';
     }
     if (order.status === 'Pending') {
       if (order.orderType === 'Inbound') {
         return '<button type="button" class="sv-btn is-success is-sm" data-action="complete" data-id="' + order.id + '">' + icon('check') + '确认入库</button>';
+      }
+      if (order.orderType === 'Outbound') {
+        return '<button type="button" class="sv-btn is-primary is-sm" data-action="dispatch" data-id="' + order.id + '">' + icon('truck') + '确认出库</button>';
       }
       return '<button type="button" class="sv-btn is-primary is-sm" data-action="ship" data-id="' + order.id + '">' + icon('truck') + '确认发货</button>';
     }
@@ -427,7 +432,22 @@
           ['发出仓库', esc(order.fromWarehouseName || '—')],
           [order.orderType === 'Transfer' ? '目的仓库' : '出库去向', order.orderType === 'Transfer' ? esc(order.toWarehouseName || '—') : '外部客户'],
           ['商品明细', itemsTextList(order)]
-        ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认发货后将立即扣减发出仓的可用库存，并计入在途锁定；收货方签收后完成流转。</span></div>'
+        ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认发货后发出仓的库存随之核销，货物转入在途；收货方签收后计入其可用库存。</span></div>'
+      };
+    } else if (action === 'dispatch') {
+      targetStatus = 'Completed';
+      opts = {
+        title: '确认出库',
+        subtitle: order.orderNo + ' · 出库单',
+        icon: 'truck',
+        tone: 'primary',
+        confirmText: '确认出库',
+        loadingText: '正在出库…',
+        html: confirmSummary([
+          ['发出仓库', esc(order.fromWarehouseName || '—')],
+          ['出库去向', '外部客户'],
+          ['商品明细', itemsTextList(order)]
+        ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认出库后将扣减发出仓的库存并生成出库流水，单据完成。</span></div>'
       };
     } else if (action === 'complete') {
       targetStatus = 'Completed';
@@ -470,7 +490,7 @@
       markMutation(order.id, targetStatus);
       return api.updateOrderStatus(order.id, targetStatus, OPERATOR.id).then(function (updated) {
         SV.toast.success(
-          action === 'ship' ? '发货成功' : (action === 'complete' ? '入库成功' : '签收成功'),
+          action === 'ship' ? '发货成功' : (action === 'dispatch' ? '出库成功' : (action === 'complete' ? '入库成功' : '签收成功')),
           order.orderNo + ' 已更新为「' + (SV.ORDER_STATUS[targetStatus] || {}).label + '」'
         );
         return refreshAfterMutation();

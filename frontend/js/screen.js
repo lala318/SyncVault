@@ -68,7 +68,9 @@
 
   /**
    * 判断当前仓库对该单据可执行的操作
-   * 返回 { kind: 'ship' | 'receive' | 'complete', targetStatus, label, cls, icon } 或 null
+   * 返回 { kind: 'ship' | 'dispatch' | 'receive' | 'complete', targetStatus, label, cls, icon } 或 null
+   *   ship=调拨发货(Pending→InTransit)  dispatch=出库确认(Pending→Completed)
+   *   complete=入库确认(Pending→Completed)  receive=调拨签收(InTransit→Completed)
    */
   function taskAction(order) {
     var wid = state.warehouseId;
@@ -80,6 +82,10 @@
         return null;
       }
       if (order.fromWarehouseId === wid) {
+        if (order.orderType === 'Outbound') {
+          // 契约：出库单 Pending → Completed（无在途环节）
+          return { kind: 'dispatch', targetStatus: 'Completed', label: '确认出库', cls: 'is-ship', icon: 'truck' };
+        }
         return { kind: 'ship', targetStatus: 'InTransit', label: '确认发货', cls: 'is-ship', icon: 'truck' };
       }
       return null;
@@ -365,8 +371,21 @@
         confirmText: '确认发货',
         loadingText: '正在发货…',
         html: summary + '<div class="confirm-note">' + icon('alert') +
-          '<span>确认发货后将立即扣减「' + esc(order.fromWarehouseName || '发货仓') + '」的可用库存，并计入在途锁定。' +
+          '<span>确认发货后「' + esc(order.fromWarehouseName || '发货仓') + '」的库存随之核销，货物转入在途。' +
           (order.orderType === 'Transfer' ? '收货仓签收后完成入库。' : '') + '</span></div>'
+      };
+    }
+    if (action.kind === 'dispatch') {
+      return {
+        title: '确认出库',
+        subtitle: order.orderNo + ' · 出库单',
+        icon: 'truck',
+        tone: 'primary',
+        dark: true,
+        confirmText: '确认出库',
+        loadingText: '正在出库…',
+        html: summary + '<div class="confirm-note">' + icon('alert') +
+          '<span>确认出库后将扣减「' + esc(order.fromWarehouseName || '发货仓') + '」的库存并生成出库流水，单据完成。</span></div>'
       };
     }
     if (action.kind === 'complete') {
@@ -408,7 +427,7 @@
     opts.onConfirm = function () {
       markMutation(order.id, action.targetStatus);
       return api.updateOrderStatus(order.id, action.targetStatus, OPERATOR.id).then(function () {
-        var doneTitle = action.kind === 'ship' ? '发货成功' : (action.kind === 'complete' ? '入库成功' : '签收成功');
+        var doneTitle = action.kind === 'ship' ? '发货成功' : (action.kind === 'dispatch' ? '出库成功' : (action.kind === 'complete' ? '入库成功' : '签收成功'));
         SV.toast.success(doneTitle, order.orderNo + ' 已更新为「' + ((SV.ORDER_STATUS[action.targetStatus] || {}).label || '') + '」');
         return reloadOrders({ highlightId: order.id });
       }, function (err) {

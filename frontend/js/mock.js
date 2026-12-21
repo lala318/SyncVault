@@ -636,6 +636,23 @@
               pushLog(db, ts, found.toWarehouseId, it.productId, 'TransferIn', it.quantity, dst.availableQty, found, oOpId, '调拨单 ' + found.orderNo + ' 自 ' + oFromWh.name + ' 调入');
             }
           });
+        } else if (found.status === 'Pending' && found.orderType === 'Outbound') {
+          // 契约：出库单 Pending → Completed（无在途环节），直接扣减发货仓库存
+          if (!oFromWh) fail(400, '单据缺少发货仓库，无法出库');
+          found.items.forEach(function (it) {
+            var r = invRow(db, found.fromWarehouseId, it.productId);
+            var pr = db.products.filter(function (p) { return p.id === it.productId; })[0];
+            var avail = r ? r.availableQty : 0;
+            if (avail < it.quantity) {
+              fail(400, '库存不足：' + oFromWh.name + ' 的「' + pr.name + '」可用 ' + avail + ' ' + pr.unit + '，无法出库（需要 ' + it.quantity + ' ' + pr.unit + '）');
+            }
+          });
+          found.items.forEach(function (it) {
+            var r = invRow(db, found.fromWarehouseId, it.productId);
+            r.availableQty -= it.quantity;
+            pushLog(db, ts, found.fromWarehouseId, it.productId, 'Outbound', -it.quantity, r.availableQty, found, oOpId, '出库单 ' + found.orderNo + ' 出库');
+            checkAlert(found.fromWarehouseId, it.productId);
+          });
         } else if (found.status === 'Pending') {
           fail(400, '单据尚未发货，不能直接签收');
         } else {

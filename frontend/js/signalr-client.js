@@ -4,6 +4,7 @@
  * 契约（docs/API.md）：
  *   连接地址：http://localhost:5000/hubs/inventory
  *   前端调用：JoinWarehouseGroup(warehouseId)
+ *             JoinManagerGroup()（补充约定：管理后台/看板接收低库存告警）
  *   后端推送：ReceiveNewOrder(orderDto)
  *             ReceiveOrderStatusChanged(orderId, newStatus)
  *             ReceiveLowStockAlert(alertDto)
@@ -26,6 +27,7 @@
   var startPromise = null;
   var stateListeners = [];
   var joinedGroups = {};
+  var managerJoined = false; // 是否已加入管理组（接收 ReceiveLowStockAlert）
   var mockStarted = false;
   var mockChannel = null;
   var mockSeen = {};
@@ -97,7 +99,12 @@
     if (!connection || hubBound[event]) return;
     hubBound[event] = true;
     connection.on(event, function () {
-      dispatch(event, Array.prototype.slice.call(arguments));
+      var args = Array.prototype.slice.call(arguments);
+      // 后端推送的单据 DTO 与 REST 返回一致，补齐前端展示字段
+      if (event === 'ReceiveNewOrder' && SV.api && SV.api.normalizeOrder) {
+        args[0] = SV.api.normalizeOrder(args[0]);
+      }
+      dispatch(event, args);
     });
   }
 
@@ -167,6 +174,11 @@
           console.warn('[SyncVault] 重连后重新加入仓库分组失败：', err);
         });
       });
+      if (managerJoined) {
+        connection.invoke('JoinManagerGroup').catch(function (err) {
+          console.warn('[SyncVault] 重连后重新加入管理组失败：', err);
+        });
+      }
     });
     connection.onclose(function () { setState('disconnected'); });
 
@@ -178,6 +190,11 @@
           console.warn('[SyncVault] 加入仓库分组失败：', err);
         });
       });
+      if (managerJoined) {
+        connection.invoke('JoinManagerGroup').catch(function (err) {
+          console.warn('[SyncVault] 加入管理组失败：', err);
+        });
+      }
       setState('connected');
     });
   }
@@ -219,6 +236,18 @@
     return Promise.resolve();
   }
 
+  // 管理后台 / 看板调用：加入管理组后才能收到 ReceiveLowStockAlert（见 docs/API.md 第三节）
+  function joinManagerGroup() {
+    managerJoined = true;
+    if (adapter === 'hub' && connection) {
+      return connection.invoke('JoinManagerGroup').catch(function (err) {
+        console.warn('[SyncVault] 加入管理组失败：', err);
+        throw err;
+      });
+    }
+    return Promise.resolve();
+  }
+
   function stop() {
     if (adapter === 'hub' && connection) {
       return connection.stop().then(function () { connection = null; adapter = null; startPromise = null; setState('idle'); });
@@ -243,6 +272,7 @@
     off: off,
     onState: onState,
     joinWarehouseGroup: joinWarehouseGroup,
+    joinManagerGroup: joinManagerGroup,
     getState: function () { return state; },
     getAdapter: function () { return adapter; }
   };
