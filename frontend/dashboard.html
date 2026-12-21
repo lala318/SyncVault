@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>库存监控看板 · SyncVault</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body class="page-dash">
+
+  <div class="sv-backdrop" aria-hidden="true"></div>
+
+  <!-- ======================= 状态条（沉浸式，无导航） ======================= -->
+  <header class="sv-statusbar">
+    <a class="sv-brand" href="index.html" aria-label="SyncVault 库存监控看板">
+      <span class="sv-brand__logo"><i data-icon="chart"></i></span>
+      <span class="sv-brand__text">
+        <strong>库存监控看板</strong>
+        <small>SyncVault · 多仓协同 WMS</small>
+      </span>
+    </a>
+    <div class="sv-statusbar__right">
+      <nav class="sv-statusbar__nav" aria-label="切换端">
+        <a class="sv-statusbar__link" href="index.html" title="管理后台"><i data-icon="orders"></i><span class="nav-text">管理后台</span></a>
+        <a class="sv-statusbar__link" href="screen.html" title="作业大屏"><i data-icon="monitor"></i><span class="nav-text">作业大屏</span></a>
+      </nav>
+      <span class="sv-status-pill" data-realtime-status data-state="connecting" title="实时推送通道状态">
+        <i class="dot"></i><span class="txt">连接中…</span>
+      </span>
+      <div class="sv-user" title="当前操作员">
+        <span class="sv-user__avatar" data-operator-avatar>张</span>
+        <span class="sv-user__meta">
+          <strong data-operator-name>张伟</strong>
+          <small data-operator-role>仓储主管</small>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================= 主体 ======================= -->
+  <main class="dash-shell">
+
+    <div class="dash-head">
+      <div>
+        <h1>库存监控看板</h1>
+        <p>多仓库存水位、结构分布与低库存预警总览，随业务单据实时刷新</p>
+      </div>
+      <div class="dash-head__right">
+        <span class="dash-updated" id="dashUpdated"></span>
+        <button type="button" class="sv-btn is-sm" id="dashRefresh"><i data-icon="refresh"></i>刷新数据</button>
+      </div>
+    </div>
+
+    <!-- KPI -->
+    <section class="dash-kpis" aria-label="核心库存指标">
+      <div class="kpi-card">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">库存总量</span>
+          <span class="kpi-card__icon tone-primary"><i data-icon="layers"></i></span>
+        </div>
+        <div class="kpi-card__value"><span id="kpiTotal">0</span><small>件</small></div>
+        <div class="kpi-card__sub" id="kpiTotalSub">可用 0 · 锁定 0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">可用库存</span>
+          <span class="kpi-card__icon tone-info"><i data-icon="box"></i></span>
+        </div>
+        <div class="kpi-card__value"><span id="kpiAvailable">0</span><small>件</small></div>
+        <div class="kpi-card__sub" id="kpiAvailableSub">可立即发货的库存</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">在途锁定</span>
+          <span class="kpi-card__icon tone-violet"><i data-icon="truck"></i></span>
+        </div>
+        <div class="kpi-card__value"><span id="kpiLocked">0</span><small>件</small></div>
+        <div class="kpi-card__sub" id="kpiLockedSub">已发货、待签收核销</div>
+      </div>
+      <div class="kpi-card" id="kpiWarnCard">
+        <div class="kpi-card__top">
+          <span class="kpi-card__label">低库存预警</span>
+          <span class="kpi-card__icon tone-danger"><i data-icon="alert"></i></span>
+        </div>
+        <div class="kpi-card__value"><span id="kpiWarn">0</span><small>项</small></div>
+        <div class="kpi-card__sub" id="kpiWarnSub">涉及 0 个商品</div>
+      </div>
+    </section>
+
+    <!-- 仓库库存水位（CSS Grid） -->
+    <section class="dash-block">
+      <div class="dash-block__head">
+        <div class="dash-block__title">
+          <h2><i data-icon="warehouse"></i>仓库库存水位</h2>
+          <p>水位 = 各仓可用库存 ÷ 目标库存（安全库存 × 3），低于 40% 触发红灯告急</p>
+        </div>
+        <div class="level-legend" aria-label="水位状态图例">
+          <span class="lg is-green"><i></i>充足 ≥ 70%</span>
+          <span class="lg is-yellow"><i></i>关注 40%–70%</span>
+          <span class="lg is-red"><i></i>告急 &lt; 40%</span>
+        </div>
+      </div>
+      <div class="level-grid" id="levelGrid"></div>
+    </section>
+
+    <!-- ECharts 统计图 -->
+    <section class="dash-charts">
+      <div class="chart-card span-8">
+        <div class="chart-card__head">
+          <div>
+            <h3>各仓库存概览</h3>
+            <p>可用库存与在途锁定对比</p>
+          </div>
+        </div>
+        <div class="chart" id="chartWarehouse"></div>
+      </div>
+
+      <div class="chart-card span-4">
+        <div class="chart-card__head">
+          <div>
+            <h3>各仓可用库存占比</h3>
+            <p>按仓库汇总的可用库存结构</p>
+          </div>
+        </div>
+        <div class="chart" id="chartShare"></div>
+      </div>
+
+      <div class="chart-card span-7">
+        <div class="chart-card__head">
+          <div>
+            <h3>商品库存 TOP 8</h3>
+            <p>各仓可用库存合计最高的商品</p>
+          </div>
+        </div>
+        <div class="chart" id="chartProducts"></div>
+      </div>
+
+      <div class="chart-card span-5">
+        <div class="chart-card__head">
+          <div>
+            <h3>低库存预警清单</h3>
+            <p>可用库存低于安全库存的仓库商品</p>
+          </div>
+          <span class="warn-count" id="warnCount">0 项</span>
+        </div>
+        <div class="warn-list" id="warningList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================= 脚本 ======================= -->
+  <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="vendor/echarts/echarts.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="vendor/signalr/signalr.min.js"></script>
+  <script src="js/signalr-client.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理后台 · SyncVault</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/admin.css">
+</head>
+<body class="page-admin">
+
+  <div class="sv-backdrop" aria-hidden="true"></div>
+
+  <!-- ======================= 顶栏 ======================= -->
+  <header class="sv-topbar">
+    <div class="sv-topbar__inner">
+      <a class="sv-brand" href="index.html" aria-label="SyncVault 管理后台">
+        <span class="sv-brand__logo"><i data-icon="box"></i></span>
+        <span class="sv-brand__text">
+          <strong>SyncVault</strong>
+          <small>多仓协同 WMS</small>
+        </span>
+      </a>
+      <nav class="sv-nav" aria-label="主导航">
+        <a class="sv-nav__link is-active" href="index.html"><i data-icon="orders"></i><span class="nav-text">管理后台</span></a>
+        <a class="sv-nav__link" href="screen.html"><i data-icon="monitor"></i><span class="nav-text">作业大屏</span></a>
+        <a class="sv-nav__link" href="dashboard.html"><i data-icon="chart"></i><span class="nav-text">监控看板</span></a>
+      </nav>
+      <div class="sv-topbar__right">
+        <div class="alert-center">
+          <button type="button" class="icon-btn" id="alertBell" aria-label="低库存预警" title="低库存预警">
+            <i data-icon="bell"></i>
+            <span class="icon-btn__badge" id="alertBadge" hidden>0</span>
+          </button>
+          <div class="alert-panel" id="alertPanel" hidden>
+            <div class="alert-panel__head">
+              <strong>低库存预警</strong>
+              <span>SignalR 实时推送</span>
+              <button type="button" id="alertClear">清空</button>
+            </div>
+            <div class="alert-panel__list" id="alertList"></div>
+          </div>
+        </div>
+        <span class="sv-status-pill" data-realtime-status data-state="connecting" title="实时推送通道状态">
+          <i class="dot"></i><span class="txt">连接中…</span>
+        </span>
+        <div class="sv-user" title="当前操作员">
+          <span class="sv-user__avatar" data-operator-avatar>张</span>
+          <span class="sv-user__meta">
+            <strong data-operator-name>张伟</strong>
+            <small data-operator-role>仓储主管</small>
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================= 主体 ======================= -->
+  <main class="admin-shell">
+    <aside class="admin-side">
+      <nav class="admin-side__nav" id="adminNav" aria-label="后台功能导航">
+        <button type="button" class="admin-nav-item is-active" data-view="orders">
+          <i data-icon="orders"></i>单据中心<span class="count" id="navCountOrders">0</span>
+        </button>
+        <button type="button" class="admin-nav-item" data-view="products">
+          <i data-icon="box"></i>商品管理<span class="count" id="navCountProducts">0</span>
+        </button>
+        <button type="button" class="admin-nav-item" data-view="warehouses">
+          <i data-icon="warehouse"></i>仓库管理<span class="count" id="navCountWarehouses">0</span>
+        </button>
+        <button type="button" class="admin-nav-item" data-view="logs">
+          <i data-icon="history"></i>库存流水<span class="count" id="navCountLogs">0</span>
+        </button>
+      </nav>
+      <div class="admin-side__card">
+        <div class="side-tip">
+          <span class="side-tip__icon"><i data-icon="info"></i></span>
+          <div>
+            <strong>流转提示</strong>
+            <p>调拨单需先由发出仓「确认发货」，收货仓方可「确认签收」；入库单可直接确认入库。</p>
+          </div>
+        </div>
+        <button type="button" class="side-reset" id="mockResetBtn" hidden><i data-icon="refresh"></i>重置演示数据</button>
+      </div>
+    </aside>
+
+    <section class="admin-main">
+      <div class="page-head">
+        <div>
+          <h1 id="viewTitle">单据中心</h1>
+          <p id="viewSubtitle">管理入库、出库与跨仓调拨单据，实时跟踪流转状态</p>
+        </div>
+        <div class="page-head__right">
+          <span class="head-updated" id="headUpdated"></span>
+          <button type="button" class="sv-btn is-sm" id="btnRefresh"><i data-icon="refresh"></i>刷新</button>
+        </div>
+      </div>
+
+      <!-- ============ 单据中心 ============ -->
+      <section class="view-panel" data-view-panel="orders">
+        <div class="stat-strip">
+          <div class="stat-tile">
+            <span class="stat-tile__icon tone-warning"><i data-icon="clock"></i></span>
+            <div class="stat-tile__body">
+              <div class="stat-tile__label">待处理单据</div>
+              <div class="stat-tile__value"><span id="statPending">0</span><small>单</small></div>
+            </div>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile__icon tone-info"><i data-icon="truck"></i></span>
+            <div class="stat-tile__body">
+              <div class="stat-tile__label">在途单据</div>
+              <div class="stat-tile__value"><span id="statTransit">0</span><small>单</small></div>
+            </div>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile__icon tone-success"><i data-icon="checkCircle"></i></span>
+            <div class="stat-tile__body">
+              <div class="stat-tile__label">今日已完成</div>
+              <div class="stat-tile__value"><span id="statDoneToday">0</span><small>单</small></div>
+            </div>
+          </div>
+          <div class="stat-tile">
+            <span class="stat-tile__icon tone-danger"><i data-icon="alert"></i></span>
+            <div class="stat-tile__body">
+              <div class="stat-tile__label">低库存预警（商品）</div>
+              <div class="stat-tile__value"><span id="statWarnings">0</span><small>项</small></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__toolbar">
+            <div class="seg" id="orderStatusSeg" role="tablist" aria-label="按状态筛选单据">
+              <button type="button" data-status="all" class="is-active">全部<span class="cnt" data-cnt="all">0</span></button>
+              <button type="button" data-status="Pending">待处理<span class="cnt" data-cnt="Pending">0</span></button>
+              <button type="button" data-status="InTransit">在途<span class="cnt" data-cnt="InTransit">0</span></button>
+              <button type="button" data-status="Completed">已完成<span class="cnt" data-cnt="Completed">0</span></button>
+            </div>
+            <select class="sv-select" id="orderWarehouseFilter" aria-label="按仓库筛选单据" style="width: 172px; height: 36px; font-size: 13.5px;"></select>
+            <div class="spacer"></div>
+            <button type="button" class="sv-btn is-primary" id="btnNewOrder"><i data-icon="plus"></i>新建单据</button>
+          </div>
+          <div id="ordersTableWrap"></div>
+          <div id="ordersPager"></div>
+        </div>
+      </section>
+
+      <!-- ============ 商品管理 ============ -->
+      <section class="view-panel" data-view-panel="products" hidden>
+        <div class="panel">
+          <div class="panel__toolbar">
+            <div class="search-box">
+              <i data-icon="search"></i>
+              <input type="search" class="sv-input" id="productSearch" placeholder="搜索 SKU 编码或商品名称…" autocomplete="off">
+            </div>
+            <span class="toolbar-meta" id="productCount"></span>
+            <div class="spacer"></div>
+            <button type="button" class="sv-btn is-primary" id="btnNewProduct"><i data-icon="plus"></i>新增商品</button>
+          </div>
+          <div id="productsTableWrap"></div>
+        </div>
+      </section>
+
+      <!-- ============ 仓库管理 ============ -->
+      <section class="view-panel" data-view-panel="warehouses" hidden>
+        <div class="panel">
+          <div class="panel__toolbar">
+            <div class="toolbar-title"><i data-icon="warehouse"></i>仓库列表 <span class="toolbar-meta" id="warehouseCount"></span></div>
+            <div class="spacer"></div>
+            <span class="toolbar-meta">点击「查看库存」可查看该仓商品明细</span>
+          </div>
+          <div id="warehousesTableWrap"></div>
+        </div>
+      </section>
+
+      <!-- ============ 库存流水 ============ -->
+      <section class="view-panel" data-view-panel="logs" hidden>
+        <div class="panel">
+          <div class="panel__toolbar">
+            <div class="filter-field">
+              <label for="logWarehouseFilter">仓库</label>
+              <select class="sv-select" id="logWarehouseFilter"></select>
+            </div>
+            <div class="filter-field">
+              <label for="logProductFilter">商品</label>
+              <select class="sv-select" id="logProductFilter"></select>
+            </div>
+            <button type="button" class="sv-btn is-ghost is-sm" id="btnLogReset"><i data-icon="refresh"></i>重置筛选</button>
+            <div class="spacer"></div>
+            <span class="toolbar-meta" id="logCount"></span>
+          </div>
+          <div id="logsTableWrap"></div>
+          <div id="logsPager"></div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- ======================= 新建单据弹窗 ======================= -->
+  <div class="sv-modal" id="orderModal" role="dialog" aria-modal="true" aria-labelledby="orderModalTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel is-lg">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="orderModalTitle">新建单据</div>
+          <div class="sv-modal__sub">填写流转仓库与商品明细，提交后单据将实时推送至对应仓库的作业大屏</div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <form id="orderForm" novalidate autocomplete="off">
+          <div class="form-section">
+            <div class="form-section__label">单据类型</div>
+            <div class="type-picker" id="orderTypePicker">
+              <label class="type-option">
+                <input type="radio" name="orderType" value="Inbound" checked>
+                <span class="type-option__icon"><i data-icon="arrowDown"></i></span>
+                <span class="type-option__text">
+                  <span class="type-option__name">入库单</span>
+                  <span class="type-option__desc">外部货品验收入库</span>
+                </span>
+              </label>
+              <label class="type-option">
+                <input type="radio" name="orderType" value="Outbound">
+                <span class="type-option__icon"><i data-icon="arrowUp"></i></span>
+                <span class="type-option__text">
+                  <span class="type-option__name">出库单</span>
+                  <span class="type-option__desc">拣货发货出库</span>
+                </span>
+              </label>
+              <label class="type-option">
+                <input type="radio" name="orderType" value="Transfer">
+                <span class="type-option__icon"><i data-icon="transfer"></i></span>
+                <span class="type-option__text">
+                  <span class="type-option__name">调拨单</span>
+                  <span class="type-option__desc">跨仓调拨补货</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__label">流转仓库</div>
+            <div class="route-fields" id="routeFields">
+              <div class="sv-field" id="fromField">
+                <label for="orderFromWh" id="fromLabel">发货仓库<span class="req">*</span></label>
+                <select class="sv-select" id="orderFromWh"></select>
+              </div>
+              <button type="button" class="swap-btn" id="swapWhBtn" title="交换发货与收货仓库" aria-label="交换仓库"><i data-icon="swap"></i></button>
+              <div class="sv-field" id="toField">
+                <label for="orderToWh" id="toLabel">收货仓库<span class="req">*</span></label>
+                <select class="sv-select" id="orderToWh"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="form-section__label">商品明细 <span class="form-section__hint" id="itemsHint"></span></div>
+            <div class="items-editor" id="itemsEditor"></div>
+            <button type="button" class="add-item-btn" id="addItemBtn"><i data-icon="plus"></i>添加商品</button>
+          </div>
+
+          <div class="operator-line">
+            <i data-icon="user"></i>制单人：<b data-operator-name>张伟</b>（操作员 ID: <span id="operatorIdText">1</span>）
+          </div>
+          <div class="form-error" id="orderFormError" hidden></div>
+        </form>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>取消</button>
+        <button type="button" class="sv-btn is-primary" id="orderSubmitBtn"><i data-icon="check"></i>提交单据</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 新增商品弹窗 ======================= -->
+  <div class="sv-modal" id="productModal" role="dialog" aria-modal="true" aria-labelledby="productModalTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="productModalTitle">新增商品 SKU</div>
+          <div class="sv-modal__sub">新商品将自动在全部仓库建立库存档案（初始可用库存为 0）</div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <form id="productForm" novalidate autocomplete="off">
+          <div class="form-grid">
+            <div class="sv-field">
+              <label for="pSku">SKU 编码<span class="req">*</span></label>
+              <input class="sv-input" id="pSku" data-autofocus maxlength="32" placeholder="如 SKU011">
+            </div>
+            <div class="sv-field">
+              <label for="pUnit">计量单位<span class="req">*</span></label>
+              <input class="sv-input" id="pUnit" list="unitOptions" maxlength="8" placeholder="如 盒 / 件 / 卷">
+              <datalist id="unitOptions">
+                <option value="件"></option>
+                <option value="盒"></option>
+                <option value="箱"></option>
+                <option value="个"></option>
+                <option value="卷"></option>
+                <option value="包"></option>
+                <option value="袋"></option>
+                <option value="托"></option>
+                <option value="套"></option>
+                <option value="千克"></option>
+                <option value="米"></option>
+              </datalist>
+            </div>
+            <div class="sv-field span-2">
+              <label for="pName">商品名称<span class="req">*</span></label>
+              <input class="sv-input" id="pName" maxlength="40" placeholder="如 M6×20 不锈钢螺丝">
+            </div>
+            <div class="sv-field span-2">
+              <label for="pSafety">安全库存警戒线<span class="req">*</span></label>
+              <input class="sv-input" id="pSafety" type="number" min="0" step="1" placeholder="低于该值时触发低库存红灯预警">
+              <div class="hint">任一仓库的可用库存低于该值时，系统会通过 SignalR 向管理端实时推送低库存预警。</div>
+            </div>
+          </div>
+          <div class="form-error" id="productFormError" hidden></div>
+        </form>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>取消</button>
+        <button type="button" class="sv-btn is-primary" id="productSubmitBtn"><i data-icon="check"></i>保存商品</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 仓库库存弹窗 ======================= -->
+  <div class="sv-modal" id="whStockModal" role="dialog" aria-modal="true" aria-labelledby="whStockTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel is-lg">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="whStockTitle">仓库实时库存</div>
+          <div class="sv-modal__sub" id="whStockSubtitle">可用库存 / 在途锁定 / 安全库存</div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <div class="wh-stock-summary" id="whStockSummary"></div>
+        <div class="sv-table-wrap wh-stock-table" id="whStockTable"></div>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 脚本 ======================= -->
+  <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="vendor/signalr/signalr.min.js"></script>
+  <script src="js/signalr-client.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

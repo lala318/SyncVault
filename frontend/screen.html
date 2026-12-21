@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>仓库作业大屏 · SyncVault</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1222'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%2338bdf8' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%2338bdf8' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/screen.css">
+</head>
+<body class="page-screen">
+
+  <div class="sv-backdrop" aria-hidden="true"></div>
+
+  <!-- 新任务提示音 -->
+  <audio id="notifyAudio" src="assets/notify.wav" preload="auto"></audio>
+
+  <!-- ======================= 顶栏 ======================= -->
+  <header class="screen-top">
+    <div class="screen-top__left">
+      <a class="screen-brand" href="screen.html" aria-label="SyncVault 仓库作业大屏">
+        <span class="screen-brand__logo"><i data-icon="monitor"></i></span>
+        <span class="screen-brand__text">
+          <strong>SyncVault</strong>
+          <small>仓库作业大屏</small>
+        </span>
+      </a>
+      <div class="screen-wh">
+        <label for="screenWhSelect">当前仓库</label>
+        <select id="screenWhSelect" class="screen-select" aria-label="选择仓库"></select>
+      </div>
+    </div>
+
+    <div class="screen-top__right">
+      <span class="sv-status-pill screen-pill" data-realtime-status data-state="connecting" title="实时推送通道状态">
+        <i class="dot"></i><span class="txt">连接中…</span>
+      </span>
+      <button type="button" class="screen-icon-btn" id="soundBtn" title="提示音开关" aria-label="提示音开关" aria-pressed="true">
+        <i data-icon="volume"></i>
+      </button>
+      <button type="button" class="screen-icon-btn" id="fullscreenBtn" title="全屏显示" aria-label="全屏显示">
+        <i data-icon="maximize"></i>
+      </button>
+      <a class="screen-icon-btn" href="dashboard.html" title="库存监控看板" aria-label="库存监控看板">
+        <i data-icon="chart"></i>
+      </a>
+      <a class="screen-icon-btn" href="index.html" title="管理后台" aria-label="管理后台">
+        <i data-icon="orders"></i>
+      </a>
+      <div class="screen-clock" aria-live="off">
+        <div class="screen-clock__time" id="clockTime">--:--:--</div>
+        <div class="screen-clock__date" id="clockDate">----</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================= 主体 ======================= -->
+  <main class="screen-main">
+
+    <!-- 统计条 -->
+    <section class="screen-stats" aria-label="任务统计">
+      <div class="s-stat">
+        <span class="s-stat__icon tone-amber"><i data-icon="clock"></i></span>
+        <div class="s-stat__body">
+          <div class="s-stat__label">待处理任务</div>
+          <div class="s-stat__value"><span id="statPending">0</span><small>单</small></div>
+        </div>
+      </div>
+      <div class="s-stat is-accent">
+        <span class="s-stat__icon tone-cyan"><i data-icon="activity"></i></span>
+        <div class="s-stat__body">
+          <div class="s-stat__label">需本仓处理</div>
+          <div class="s-stat__value"><span id="statActionable">0</span><small>单</small></div>
+        </div>
+      </div>
+      <div class="s-stat">
+        <span class="s-stat__icon tone-blue"><i data-icon="truck"></i></span>
+        <div class="s-stat__body">
+          <div class="s-stat__label">在途运输</div>
+          <div class="s-stat__value"><span id="statTransit">0</span><small>单</small></div>
+        </div>
+      </div>
+      <div class="s-stat">
+        <span class="s-stat__icon tone-green"><i data-icon="checkCircle"></i></span>
+        <div class="s-stat__body">
+          <div class="s-stat__label">今日已完成</div>
+          <div class="s-stat__value"><span id="statDone">0</span><small>单</small></div>
+        </div>
+      </div>
+      <div class="s-stat__spacer"></div>
+      <button type="button" class="screen-refresh" id="btnScreenRefresh">
+        <i data-icon="refresh"></i><span>刷新任务</span>
+      </button>
+    </section>
+
+    <!-- 提示音解锁提示 -->
+    <div class="sound-hint" id="soundHint" hidden>
+      <i data-icon="volume"></i>
+      <span>浏览器限制了自动播放声音，请<strong>点击页面任意位置</strong>以启用新任务提示音</span>
+      <button type="button" id="soundHintClose" aria-label="关闭提示"><i data-icon="x"></i></button>
+    </div>
+
+    <!-- 三列任务泳道 -->
+    <section class="lanes" aria-label="任务泳道">
+      <div class="lane lane--pending" data-lane="Pending">
+        <header class="lane__head">
+          <span class="lane__dot"></span>
+          <h2 class="lane__title">待处理任务</h2>
+          <span class="lane__count" id="laneCountPending">0</span>
+          <span class="lane__hint">确认发货 / 确认入库</span>
+        </header>
+        <div class="lane__body" id="lanePending"></div>
+      </div>
+
+      <div class="lane lane--transit" data-lane="InTransit">
+        <header class="lane__head">
+          <span class="lane__dot"></span>
+          <h2 class="lane__title">在途任务</h2>
+          <span class="lane__count" id="laneCountTransit">0</span>
+          <span class="lane__hint">确认签收</span>
+        </header>
+        <div class="lane__body" id="laneTransit"></div>
+      </div>
+
+      <div class="lane lane--done" data-lane="Completed">
+        <header class="lane__head">
+          <span class="lane__dot"></span>
+          <h2 class="lane__title">今日已完成</h2>
+          <span class="lane__count" id="laneCountDone">0</span>
+          <span class="lane__hint">最近 12 条</span>
+        </header>
+        <div class="lane__body" id="laneDone"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================= 脚本 ======================= -->
+  <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/mock.js"></script>
+  <script src="js/api.js"></script>
+  <script src="vendor/signalr/signalr.min.js"></script>
+  <script src="js/signalr-client.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/screen.js"></script>
+</body>
+</html>
