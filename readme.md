@@ -1,4 +1,3 @@
-```markdown
 # SyncVault — 多仓实时库存与智能调度系统
 
 **SyncVault** 是一款面向中小型仓储与供应链场景的轻量级多仓协同管理平台（WMS）。系统通过 **“管理后台 + 仓库作业大屏 + 库存监控看板”** 三端实时联动，解决传统仓储管理中账目易出错、跨仓调度滞后及断货预警不及时等痛点。
@@ -44,8 +43,7 @@ SyncVault/
 │   │   └── signalr-client.js # 统一封装 SignalR 实时推送监听
 │   └── assets/             # 提示音等静态资源
 ├── .gitignore
-└── README.md
-
+└── readme.md
 ```
 
 ---
@@ -54,24 +52,22 @@ SyncVault/
 
 ### 1. 环境准备
 
-* [.NET SDK 8.0+](https://dotnet.microsoft.com/)（或 Visual Studio 2022）
+* [.NET SDK 10.0+](https://dotnet.microsoft.com/)（或对应版本的 Visual Studio，以 `SyncVault.Api.csproj` 中的 `TargetFramework` 为准）
 * Microsoft SQL Server（2019 及以上版本）
 * 现代浏览器（Chrome / Edge）及本地静态服务器（推荐 VS Code 的 **Live Server** 插件）
 
 ### 2. 初始化数据库
 
-1. 在 SQL Server (SSMS) 中新建数据库 `SyncVaultDB`。
-2. 执行 `docs/init.sql` 脚本，完成表结构创建与测试数据导入。
+1. 在 SQL Server (SSMS) 中执行 `docs/init.sql`：脚本会自动创建数据库 `SyncVaultDB`、表结构并导入测试数据（可重复执行）。
 
 ### 3. 启动后端服务
 
 1. 打开 `backend/SyncVault.Api/appsettings.json`，修改数据库连接字符串 `DefaultConnection` 为本地 SQL Server 配置。
 2. 在 `backend/SyncVault.Api` 目录下运行：
-```bash
-dotnet run
 
-```
-
+   ```bash
+   dotnet run
+   ```
 
 3. 启动后可访问 `http://localhost:5000/swagger` 查看并调试所有 API 接口（具体端口以控制台输出为准）。
 
@@ -86,13 +82,7 @@ dotnet run
 
 * **接口规范**：前后端所有字段与状态码以 `docs/API.md` 和后端 Swagger 为准。
 * **Git 提交规范**：
-* `feat(backend):` / `feat(frontend):` 新增功能
-* `fix:` 修复 Bug
-* `docs:` 更新接口文档或 SQL 脚本
-* `[API变更]` 涉及接口字段调整时务必标注并同步队友
-
-
-
-```
-
-```
+  * `feat(backend):` / `feat(frontend):` 新增功能
+  * `fix:` 修复 Bug
+  * `docs:` 更新接口文档或 SQL 脚本
+  * `[API变更]` 涉及接口字段调整时务必标注并同步队友
