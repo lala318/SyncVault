@@ -190,3 +190,25 @@
 
 \* 如果前端急需某个新字段画页面，但后端还在修 Bug 没空加，双方先定好字段名，前端直接在 `api.js` 里写一行默认值兜底（如 `const remark = item.remark || '暂无备注'`），等后端写完推上来就能无缝衔接。
 
+
+
+---
+
+### 三、后端实现补充约定（只增不改，不影响上文契约）
+
+* **HTTP 状态码** 与响应体 `code` 一致：200 / 400 / 404（资源不存在，新增）/ 409 / 500。
+* **枚举** 一律用字符串：`orderType` = `Inbound | Outbound | Transfer`；`status` = `Pending | InTransit | Completed | Cancelled`（`Cancelled` 为新增状态）。
+* **库存口径**：`availableQty` 为可用库存，`lockedQty` 为被未完成单据占用的库存；`isWarning = availableQty <= safetyStock`。
+* **状态流转与库存变化**
+  | 单据 | 创建 (Pending) | 流转 | 取消 (Pending→Cancelled) |
+  | --- | --- | --- | --- |
+  | Inbound | 不动库存 | `Pending→Completed`：收货仓可用 +qty | 不动库存 |
+  | Outbound | 发货仓 可用 -qty，锁定 +qty（库存不足返回 400） | `Pending→Completed`：锁定 -qty | 锁定 -qty，可用 +qty |
+  | Transfer | 同 Outbound | `Pending→InTransit`：发货仓锁定 -qty；`InTransit→Completed`：收货仓可用 +qty | 同 Outbound（仅 Pending 可取消） |
+* `GET /orders?warehouseId=` 匹配「调出仓或调入仓」；另支持 `orderType` 过滤。`GET /inventories` 另支持 `productId`；`GET /inventory-logs` 另支持 `orderId`、`limit`（默认 200，最大 1000）。
+* 流水 `changeType`：`Lock | Unlock | Deduct | Receive`，字段含 `availableDelta / lockedDelta / availableAfter / lockedAfter`。
+* **SignalR 补充**
+  * 新增 `JoinManagerGroup()`：管理后台 / 看板连接后调用，才能收到 `ReceiveLowStockAlert`（低库存告警只推送给该组）。
+  * `ReceiveNewOrder`：入库单推给收货仓；出库/调拨单推给发货仓；调拨单发货后再推给收货仓（待签收）。
+  * `ReceiveOrderStatusChanged(orderId, newStatus)`：推给该单涉及的所有仓库组，`newStatus` 为字符串。
+  * `alertDto` 新增字段：`warehouseId`、`productId`、`skuCode`。
