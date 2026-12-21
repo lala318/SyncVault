@@ -1,0 +1,679 @@
+/**
+ * SyncVault 本地演示后端（Mock）
+ * ------------------------------------------------------------------
+ * 当后端服务（http://localhost:5000）不可用时，api.js 会自动切换到本模块，
+ * 在浏览器本地模拟 docs/API.md 中约定的全部接口与 SignalR 推送事件，
+ * 数据持久化在 localStorage，便于前端独立开发与演示。
+ *
+ * 接口行为严格对齐契约：
+ *   - 统一返回 data（api.js 负责包装 { code, message, data } 语义）
+ *   - Pending -> InTransit：扣减发货仓可用库存，计入在途锁定
+ *   - InTransit -> Completed：核销在途锁定，调拨/入库增加收货仓可用库存
+ *   - 库存跌破安全线时推送 ReceiveLowStockAlert
+ */
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'syncvault_mock_db_v1';
+  var EVENT_KEY = 'syncvault_mock_event';
+  var DB_VERSION = 1;
+  var TAB_ID = 'tab-' + Math.random().toString(36).slice(2, 9);
+  var channel = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel('syncvault-mock-bus');
+  } catch (e) {
+    channel = null;
+  }
+
+  var OPERATORS = [
+    { id: 1, name: '张伟', role: '仓储主管' },
+    { id: 2, name: '李娜', role: '调度专员' }
+  ];
+
+  var TYPE_PREFIX = { Inbound: 'IN', Outbound: 'OUT', Transfer: 'TR' };
+  var TYPE_LABEL = { Inbound: '入库', Outbound: '出库', Transfer: '调拨' };
+  var STATUS_LABEL = { Pending: '待处理', InTransit: '在途', Completed: '已完成' };
+
+  var WAREHOUSES = [
+    { id: 1, code: 'WH-SH', name: '上海中心仓', location: '上海市青浦区华新镇物流园 B3 库', manager: '陈志远', phone: '021-5550-1001' },
+    { id: 2, code: 'WH-SZ', name: '深圳华南仓', location: '深圳市龙岗区平湖物流基地 2 号库', manager: '林晓彤', phone: '0755-5550-2002' },
+    { id: 3, code: 'WH-CD', name: '成都西南仓', location: '成都市双流区空港物流园 A6 库', manager: '赵明', phone: '028-5550-3003' }
+  ];
+
+  var PRODUCTS = [
+    { id: 1, skuCode: 'SKU001', name: 'M6×20 不锈钢螺丝', unit: '盒', safetyStock: 50 },
+    { id: 2, skuCode: 'SKU002', name: 'M8×30 镀锌螺栓', unit: '盒', safetyStock: 40 },
+    { id: 3, skuCode: 'SKU003', name: '工业级尼龙扎带', unit: '包', safetyStock: 80 },
+    { id: 4, skuCode: 'SKU004', name: '600×400 塑料周转箱', unit: '个', safetyStock: 30 },
+    { id: 5, skuCode: 'SKU005', name: '50mm 封箱胶带', unit: '卷', safetyStock: 100 },
+    { id: 6, skuCode: 'SKU006', name: '1200×1000 川字托盘', unit: '个', safetyStock: 25 },
+    { id: 7, skuCode: 'SKU007', name: '气泡膜缓冲卷', unit: '卷', safetyStock: 60 },
+    { id: 8, skuCode: 'SKU008', name: '热敏标签纸 100×150', unit: '卷', safetyStock: 45 },
+    { id: 9, skuCode: 'SKU009', name: 'LED 工矿灯 100W', unit: '盏', safetyStock: 20 },
+    { id: 10, skuCode: 'SKU010', name: '防潮干燥剂 50g', unit: '包', safetyStock: 120 }
+  ];
+
+  // 种子单据应用之前的初始可用库存（按商品 id 1..10 排列）
+  var INITIAL_STOCK = {
+    1: [230, 104, 247, 58, 330, 36, 110, 88, 27, 260],
+    2: [38, 52, 111, 28, 140, 31, 40, 62, 29, 190],
+    3: [9, 12, 35, 22, 60, 8, 52, 18, 6, 45]
+  };
+
+  /* ----------------------------- 基础工具 ----------------------------- */
+
+  function iso(ts) {
+    return new Date(ts).toISOString();
+  }
+
+  function delay(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  function fail(code, message) {
+    var err = new Error(message);
+    err.code = code;
+    err.isApiError = true;
+    throw err;
+  }
+
+  function makeOrderNo(type, id, ts) {
+    var d = new Date(ts || Date.now());
+    var ymd = '' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    return (TYPE_PREFIX[type] || 'ORD') + '-' + ymd + '-' + String(id).padStart(3, '0');
+  }
+
+  function invRow(db, warehouseId, productId) {
+    for (var i = 0; i < db.inventories.length; i++) {
+      var row = db.inventories[i];
+      if (row.warehouseId === warehouseId && row.productId === productId) return row;
+    }
+    return null;
+  }
+
+  /* ----------------------------- 种子数据 ----------------------------- */
+
+  function buildSeed() {
+    var now = Date.now();
+    var MIN = 60000;
+    var HOUR = 3600000;
+    var DAY = 86400000;
+
+    var db = {
+      version: DB_VERSION,
+      seededAt: iso(now),
+      warehouses: WAREHOUSES.map(function (w) { return Object.assign({}, w); }),
+      products: PRODUCTS.map(function (p) { return Object.assign({ createdAt: iso(now - 30 * DAY) }, p); }),
+      inventories: [],
+      orders: [],
+      logs: [],
+      seq: { product: PRODUCTS.length, order: 0, log: 0 }
+    };
+
+    db.warehouses.forEach(function (w) {
+      var arr = INITIAL_STOCK[w.id] || [];
+      db.products.forEach(function (p, idx) {
+        db.inventories.push({
+          warehouseId: w.id,
+          productId: p.id,
+          availableQty: arr[idx] || 0,
+          lockedQty: 0
+        });
+      });
+    });
+
+    function addLog(ts, whId, prodId, changeType, changeQty, afterQty, order, operatorId, remark) {
+      db.seq.log += 1;
+      db.logs.push({
+        id: db.seq.log,
+        createdAt: iso(ts),
+        warehouseId: whId,
+        productId: prodId,
+        changeType: changeType,
+        changeQty: changeQty,
+        afterQty: afterQty,
+        orderId: order.id,
+        orderNo: order.orderNo,
+        orderType: order.orderType,
+        operatorId: operatorId,
+        remark: remark || ''
+      });
+    }
+
+    function seedOrder(spec) {
+      var created = now - spec.createdAgo;
+      var shipped = spec.shippedAgo != null ? now - spec.shippedAgo : null;
+      var completed = spec.completedAgo != null ? now - spec.completedAgo : null;
+      db.seq.order += 1;
+      var id = db.seq.order;
+      var order = {
+        id: id,
+        orderNo: makeOrderNo(spec.type, id, created),
+        orderType: spec.type,
+        status: spec.status,
+        fromWarehouseId: spec.from != null ? spec.from : null,
+        toWarehouseId: spec.to != null ? spec.to : null,
+        operatorId: spec.operatorId || 1,
+        remark: spec.remark || '',
+        items: spec.items.map(function (it) { return { productId: it[0], quantity: it[1] }; }),
+        createdAt: iso(created),
+        updatedAt: iso(completed != null ? completed : shipped != null ? shipped : created),
+        shippedAt: shipped != null ? iso(shipped) : null,
+        completedAt: completed != null ? iso(completed) : null
+      };
+      db.orders.push(order);
+
+      var fromWh = db.warehouses.filter(function (w) { return w.id === order.fromWarehouseId; })[0];
+      var toWh = db.warehouses.filter(function (w) { return w.id === order.toWarehouseId; })[0];
+
+      function doShip() {
+        order.items.forEach(function (it) {
+          var row = invRow(db, order.fromWarehouseId, it.productId);
+          row.availableQty -= it.quantity;
+          row.lockedQty += it.quantity;
+          addLog(
+            shipped, row.warehouseId, it.productId,
+            order.orderType === 'Outbound' ? 'Outbound' : 'TransferOut',
+            -it.quantity, row.availableQty, order, order.operatorId,
+            order.orderType === 'Outbound'
+              ? '出库单 ' + order.orderNo + ' 发货出库'
+              : '调拨单 ' + order.orderNo + ' 发出至 ' + toWh.name
+          );
+        });
+      }
+
+      function doReceive() {
+        order.items.forEach(function (it) {
+          var row = invRow(db, order.toWarehouseId, it.productId);
+          row.availableQty += it.quantity;
+          var isInbound = order.orderType === 'Inbound';
+          addLog(
+            completed, row.warehouseId, it.productId,
+            isInbound ? 'Inbound' : 'TransferIn',
+            it.quantity, row.availableQty, order, order.operatorId,
+            isInbound
+              ? '入库单 ' + order.orderNo + ' 验收入库'
+              : '调拨单 ' + order.orderNo + ' 自 ' + fromWh.name + ' 调入'
+          );
+        });
+      }
+
+      function doFinishOutbound() {
+        order.items.forEach(function (it) {
+          var row = invRow(db, order.fromWarehouseId, it.productId);
+          if (row) row.lockedQty = Math.max(0, row.lockedQty - it.quantity);
+        });
+      }
+
+      if (order.orderType === 'Inbound') {
+        if (order.status === 'Completed') doReceive();
+      } else {
+        if (order.status === 'InTransit' || order.status === 'Completed') doShip();
+        if (order.status === 'Completed') {
+          doFinishOutbound();
+          if (order.orderType === 'Transfer') doReceive();
+        }
+      }
+      return order;
+    }
+
+    // —— 历史已完成单据（同时生成流水）——
+    seedOrder({ type: 'Inbound', to: 2, items: [[10, 50]], operatorId: 2, status: 'Completed', createdAgo: 3 * DAY, completedAgo: 3 * DAY - 25 * MIN });
+    seedOrder({ type: 'Inbound', to: 3, items: [[10, 100]], operatorId: 1, status: 'Completed', createdAgo: 2 * DAY, completedAgo: 2 * DAY - 35 * MIN });
+    seedOrder({ type: 'Transfer', from: 1, to: 2, items: [[4, 10]], operatorId: 1, status: 'Completed', createdAgo: 26 * HOUR, shippedAgo: 26 * HOUR - 20 * MIN, completedAgo: 26 * HOUR - 70 * MIN });
+    seedOrder({ type: 'Outbound', from: 2, items: [[9, 5]], operatorId: 2, status: 'Completed', createdAgo: 23 * HOUR, shippedAgo: 23 * HOUR - 15 * MIN, completedAgo: 23 * HOUR - 55 * MIN });
+    seedOrder({ type: 'Outbound', from: 1, items: [[5, 20]], operatorId: 1, status: 'Completed', createdAgo: 180 * MIN, shippedAgo: 172 * MIN, completedAgo: 135 * MIN });
+    seedOrder({ type: 'Transfer', from: 2, to: 1, items: [[8, 25]], operatorId: 2, status: 'Completed', createdAgo: 90 * MIN, shippedAgo: 80 * MIN, completedAgo: 55 * MIN });
+    // —— 在途单据 ——
+    seedOrder({ type: 'Transfer', from: 1, to: 3, items: [[3, 40]], operatorId: 1, status: 'InTransit', createdAgo: 55 * MIN, shippedAgo: 18 * MIN });
+    seedOrder({ type: 'Outbound', from: 3, items: [[7, 12]], operatorId: 2, status: 'InTransit', createdAgo: 40 * MIN, shippedAgo: 10 * MIN });
+    // —— 待处理单据 ——
+    seedOrder({ type: 'Inbound', to: 1, items: [[1, 100], [5, 80]], operatorId: 1, status: 'Pending', createdAgo: 14 * MIN });
+    seedOrder({ type: 'Outbound', from: 2, items: [[3, 30]], operatorId: 2, status: 'Pending', createdAgo: 9 * MIN });
+    seedOrder({ type: 'Transfer', from: 1, to: 2, items: [[2, 20], [7, 15]], operatorId: 1, status: 'Pending', createdAgo: 4 * MIN });
+    seedOrder({ type: 'Transfer', from: 2, to: 3, items: [[10, 40]], operatorId: 2, status: 'Pending', createdAgo: 2 * MIN });
+
+    return db;
+  }
+
+  /* ----------------------------- 持久化 ----------------------------- */
+
+  function saveDb(db) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    } catch (e) {
+      /* 隐私模式 / 存储已满时忽略，数据仍保留在当前调用内 */
+    }
+  }
+
+  function loadDb() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var db = JSON.parse(raw);
+        if (db && db.version === DB_VERSION && Array.isArray(db.orders)) return db;
+      }
+    } catch (e) {
+      /* 数据损坏则重新播种 */
+    }
+    var fresh = buildSeed();
+    saveDb(fresh);
+    return fresh;
+  }
+
+  /* ----------------------------- 事件广播（模拟 SignalR） ----------------------------- */
+
+  function emit(event, args, warehouseIds) {
+    var msg = {
+      id: 'evt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+      event: event,
+      args: args || [],
+      warehouseIds: warehouseIds && warehouseIds.length ? warehouseIds : null,
+      at: Date.now(),
+      source: TAB_ID
+    };
+    try {
+      if (channel) channel.postMessage(msg);
+    } catch (e) { /* ignore */ }
+    try {
+      localStorage.setItem(EVENT_KEY, JSON.stringify(msg));
+    } catch (e) { /* ignore */ }
+    try {
+      window.dispatchEvent(new CustomEvent('sv:mock-event', { detail: msg }));
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ----------------------------- 出参组装 ----------------------------- */
+
+  function operatorOf(id) {
+    for (var i = 0; i < OPERATORS.length; i++) {
+      if (OPERATORS[i].id === id) return OPERATORS[i];
+    }
+    return { id: id, name: '操作员' + id, role: '' };
+  }
+
+  function enrichOrder(db, o) {
+    var fromWh = db.warehouses.filter(function (w) { return w.id === o.fromWarehouseId; })[0];
+    var toWh = db.warehouses.filter(function (w) { return w.id === o.toWarehouseId; })[0];
+    var op = operatorOf(o.operatorId);
+    return {
+      id: o.id,
+      orderNo: o.orderNo,
+      orderType: o.orderType,
+      status: o.status,
+      fromWarehouseId: o.fromWarehouseId != null ? o.fromWarehouseId : null,
+      fromWarehouseName: fromWh ? fromWh.name : null,
+      toWarehouseId: o.toWarehouseId != null ? o.toWarehouseId : null,
+      toWarehouseName: toWh ? toWh.name : null,
+      operatorId: o.operatorId,
+      operatorName: op.name,
+      remark: o.remark || '',
+      createdAt: o.createdAt,
+      updatedAt: o.updatedAt,
+      shippedAt: o.shippedAt || null,
+      completedAt: o.completedAt || null,
+      items: o.items.map(function (it) {
+        var p = db.products.filter(function (x) { return x.id === it.productId; })[0] || {};
+        return {
+          productId: it.productId,
+          productName: p.name || '商品 #' + it.productId,
+          skuCode: p.skuCode || '',
+          unit: p.unit || '',
+          quantity: it.quantity
+        };
+      })
+    };
+  }
+
+  function enrichInventory(db, inv) {
+    var p = db.products.filter(function (x) { return x.id === inv.productId; })[0] || {};
+    var w = db.warehouses.filter(function (x) { return x.id === inv.warehouseId; })[0] || {};
+    var safety = p.safetyStock != null ? p.safetyStock : 0;
+    return {
+      id: inv.warehouseId + '-' + inv.productId,
+      warehouseId: inv.warehouseId,
+      warehouseName: w.name || '',
+      productId: inv.productId,
+      productName: p.name || '商品 #' + inv.productId,
+      skuCode: p.skuCode || '',
+      unit: p.unit || '',
+      safetyStock: safety,
+      availableQty: inv.availableQty,
+      lockedQty: inv.lockedQty,
+      totalQty: inv.availableQty + inv.lockedQty,
+      isWarning: inv.availableQty < safety
+    };
+  }
+
+  function enrichLog(db, l) {
+    var p = db.products.filter(function (x) { return x.id === l.productId; })[0] || {};
+    var w = db.warehouses.filter(function (x) { return x.id === l.warehouseId; })[0] || {};
+    var op = operatorOf(l.operatorId);
+    return {
+      id: l.id,
+      createdAt: l.createdAt,
+      warehouseId: l.warehouseId,
+      warehouseName: w.name || '',
+      productId: l.productId,
+      productName: p.name || '商品 #' + l.productId,
+      skuCode: p.skuCode || '',
+      unit: p.unit || '',
+      changeType: l.changeType,
+      changeQty: l.changeQty,
+      afterQty: l.afterQty,
+      orderId: l.orderId,
+      orderNo: l.orderNo,
+      orderType: l.orderType,
+      operatorId: l.operatorId,
+      operatorName: op.name,
+      remark: l.remark || ''
+    };
+  }
+
+  function pushLog(db, ts, whId, prodId, changeType, changeQty, afterQty, order, operatorId, remark) {
+    db.seq.log += 1;
+    db.logs.push({
+      id: db.seq.log,
+      createdAt: iso(ts),
+      warehouseId: whId,
+      productId: prodId,
+      changeType: changeType,
+      changeQty: changeQty,
+      afterQty: afterQty,
+      orderId: order.id,
+      orderNo: order.orderNo,
+      orderType: order.orderType,
+      operatorId: operatorId,
+      remark: remark || ''
+    });
+  }
+
+  /* ----------------------------- 接口处理 ----------------------------- */
+
+  async function handle(method, path, ctx) {
+    var query = (ctx && ctx.query) || {};
+    var body = (ctx && ctx.body) || {};
+
+    // 模拟网络延迟，让加载态更接近真实环境
+    await delay(80 + Math.floor(Math.random() * 140));
+
+    var db = loadDb();
+    var result;
+
+    /* ---------- 仓库 ---------- */
+    if (method === 'GET' && path === '/warehouses') {
+      return db.warehouses.map(function (w) { return Object.assign({}, w); });
+    }
+
+    /* ---------- 商品 ---------- */
+    if (method === 'GET' && path === '/products') {
+      var kw = String(query.keyword || '').trim().toLowerCase();
+      var products = db.products.slice().sort(function (a, b) { return a.id - b.id; });
+      if (kw) {
+        products = products.filter(function (p) {
+          return p.skuCode.toLowerCase().indexOf(kw) >= 0 || p.name.toLowerCase().indexOf(kw) >= 0;
+        });
+      }
+      return products.map(function (p) { return Object.assign({}, p); });
+    }
+
+    if (method === 'POST' && path === '/products') {
+      var skuCode = String(body.skuCode || '').trim();
+      var name = String(body.name || '').trim();
+      var unit = String(body.unit || '').trim() || '件';
+      var safetyStock = Number(body.safetyStock);
+      if (!skuCode) fail(400, 'SKU 编码不能为空');
+      if (!name) fail(400, '商品名称不能为空');
+      if (db.products.some(function (p) { return p.skuCode.toLowerCase() === skuCode.toLowerCase(); })) {
+        fail(400, 'SKU 编码「' + skuCode + '」已存在，请更换后重试');
+      }
+      if (!isFinite(safetyStock) || safetyStock < 0 || Math.floor(safetyStock) !== safetyStock) {
+        fail(400, '安全库存必须为不小于 0 的整数');
+      }
+      var newProduct = {
+        id: ++db.seq.product,
+        skuCode: skuCode,
+        name: name,
+        unit: unit,
+        safetyStock: safetyStock,
+        createdAt: iso(Date.now())
+      };
+      db.products.push(newProduct);
+      db.warehouses.forEach(function (w) {
+        db.inventories.push({ warehouseId: w.id, productId: newProduct.id, availableQty: 0, lockedQty: 0 });
+      });
+      saveDb(db);
+      return Object.assign({}, newProduct);
+    }
+
+    /* ---------- 实时库存 ---------- */
+    if (method === 'GET' && path === '/inventories') {
+      var whFilter = query.warehouseId != null && query.warehouseId !== '' ? Number(query.warehouseId) : null;
+      var invList = db.inventories.filter(function (i) {
+        return whFilter == null || i.warehouseId === whFilter;
+      });
+      return invList
+        .map(function (i) { return enrichInventory(db, i); })
+        .sort(function (a, b) { return a.warehouseId - b.warehouseId || a.productId - b.productId; });
+    }
+
+    /* ---------- 库存流水 ---------- */
+    if (method === 'GET' && path === '/inventory-logs') {
+      var lw = query.warehouseId != null && query.warehouseId !== '' ? Number(query.warehouseId) : null;
+      var lp = query.productId != null && query.productId !== '' ? Number(query.productId) : null;
+      var logs = db.logs.filter(function (l) {
+        if (lw != null && l.warehouseId !== lw) return false;
+        if (lp != null && l.productId !== lp) return false;
+        return true;
+      });
+      logs.sort(function (a, b) {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id - a.id;
+      });
+      return logs.map(function (l) { return enrichLog(db, l); });
+    }
+
+    /* ---------- 单据列表 ---------- */
+    if (method === 'GET' && path === '/orders') {
+      var ow = query.warehouseId != null && query.warehouseId !== '' ? Number(query.warehouseId) : null;
+      var os = query.status ? String(query.status) : null;
+      var orders = db.orders.filter(function (o) {
+        if (ow != null && o.fromWarehouseId !== ow && o.toWarehouseId !== ow) return false;
+        if (os && o.status !== os) return false;
+        return true;
+      });
+      orders.sort(function (a, b) {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() || b.id - a.id;
+      });
+      return orders.map(function (o) { return enrichOrder(db, o); });
+    }
+
+    /* ---------- 创建单据 ---------- */
+    if (method === 'POST' && path === '/orders') {
+      var orderType = String(body.orderType || '');
+      if (!TYPE_PREFIX[orderType]) fail(400, '单据类型无效，应为 Inbound / Outbound / Transfer');
+
+      var fromId = orderType !== 'Inbound' ? Number(body.fromWarehouseId) : null;
+      var toId = orderType !== 'Outbound' ? Number(body.toWarehouseId) : null;
+      var fromWh = fromId != null ? db.warehouses.filter(function (w) { return w.id === fromId; })[0] : null;
+      var toWh = toId != null ? db.warehouses.filter(function (w) { return w.id === toId; })[0] : null;
+
+      if (orderType !== 'Inbound' && !fromWh) fail(400, '请选择有效的发货仓库');
+      if (orderType !== 'Outbound' && !toWh) fail(400, '请选择有效的收货仓库');
+      if (orderType === 'Transfer' && fromId === toId) fail(400, '调拨单的发货仓库与收货仓库不能相同');
+      if (!Array.isArray(body.items) || body.items.length === 0) fail(400, '请至少添加一条商品明细');
+
+      var seen = {};
+      var items = [];
+      for (var i = 0; i < body.items.length; i++) {
+        var raw = body.items[i] || {};
+        var pid = Number(raw.productId);
+        var qty = Number(raw.quantity);
+        var prod = db.products.filter(function (p) { return p.id === pid; })[0];
+        if (!prod) fail(400, '商品明细中存在无效的商品，请重新选择');
+        if (!isFinite(qty) || Math.floor(qty) !== qty || qty <= 0) {
+          fail(400, '「' + prod.name + '」的数量必须为正整数');
+        }
+        if (seen[pid]) fail(400, '商品「' + prod.name + '」重复，请合并为一行');
+        seen[pid] = true;
+        items.push({ productId: pid, quantity: qty });
+      }
+
+      if (orderType !== 'Inbound') {
+        for (var j = 0; j < items.length; j++) {
+          var row = invRow(db, fromId, items[j].productId);
+          var avail = row ? row.availableQty : 0;
+          if (avail < items[j].quantity) {
+            var pInfo = db.products.filter(function (p) { return p.id === items[j].productId; })[0];
+            fail(400, '库存不足：' + fromWh.name + ' 的「' + pInfo.name + '」可用 ' + avail + ' ' + pInfo.unit + '，需要 ' + items[j].quantity + ' ' + pInfo.unit);
+          }
+        }
+      }
+
+      var now = Date.now();
+      var opId = Number(body.operatorId) || (window.SV_CONFIG && window.SV_CONFIG.operator && window.SV_CONFIG.operator.id) || 1;
+      var orderId = ++db.seq.order;
+      var order = {
+        id: orderId,
+        orderNo: makeOrderNo(orderType, orderId, now),
+        orderType: orderType,
+        status: 'Pending',
+        fromWarehouseId: fromId,
+        toWarehouseId: toId,
+        operatorId: opId,
+        remark: '',
+        items: items,
+        createdAt: iso(now),
+        updatedAt: iso(now),
+        shippedAt: null,
+        completedAt: null
+      };
+      db.orders.push(order);
+      saveDb(db);
+
+      var createdDto = enrichOrder(db, order);
+      emit('ReceiveNewOrder', [createdDto], [fromId, toId].filter(function (x) { return x != null; }));
+      return createdDto;
+    }
+
+    /* ---------- 单据状态流转 ---------- */
+    var statusMatch = path.match(/^\/orders\/(\d+)\/status$/);
+    if (method === 'PATCH' && statusMatch) {
+      var oid = Number(statusMatch[1]);
+      var target = String(body.targetStatus || '');
+      var found = db.orders.filter(function (o) { return o.id === oid; })[0];
+      if (!found) fail(400, '单据 #' + oid + ' 不存在');
+      if (found.status === target) fail(400, '单据已处于「' + (STATUS_LABEL[found.status] || found.status) + '」状态');
+
+      var oFromWh = db.warehouses.filter(function (w) { return w.id === found.fromWarehouseId; })[0];
+      var oToWh = db.warehouses.filter(function (w) { return w.id === found.toWarehouseId; })[0];
+      var oOpId = Number(body.operatorId) || found.operatorId || 1;
+      var ts = Date.now();
+      var alerts = [];
+
+      function checkAlert(whId, productId) {
+        var r = invRow(db, whId, productId);
+        var pr = db.products.filter(function (p) { return p.id === productId; })[0];
+        var wh = db.warehouses.filter(function (w) { return w.id === whId; })[0];
+        if (r && pr && wh && r.availableQty < pr.safetyStock) {
+          alerts.push({
+            warehouseName: wh.name,
+            productName: pr.name,
+            currentQty: r.availableQty,
+            safetyStock: pr.safetyStock
+          });
+        }
+      }
+
+      if (target === 'InTransit') {
+        if (found.status !== 'Pending') fail(400, '单据当前状态为「' + (STATUS_LABEL[found.status] || found.status) + '」，无法发货');
+        if (found.orderType === 'Inbound') fail(400, '入库单无需发货，请直接确认入库');
+        if (!oFromWh) fail(400, '单据缺少发货仓库，无法发货');
+
+        found.items.forEach(function (it) {
+          var r = invRow(db, found.fromWarehouseId, it.productId);
+          var pr = db.products.filter(function (p) { return p.id === it.productId; })[0];
+          var avail = r ? r.availableQty : 0;
+          if (avail < it.quantity) {
+            fail(400, '库存不足：' + oFromWh.name + ' 的「' + pr.name + '」可用 ' + avail + ' ' + pr.unit + '，无法发货（需要 ' + it.quantity + ' ' + pr.unit + '）');
+          }
+        });
+
+        found.items.forEach(function (it) {
+          var r = invRow(db, found.fromWarehouseId, it.productId);
+          r.availableQty -= it.quantity;
+          r.lockedQty += it.quantity;
+          pushLog(
+            db, ts, found.fromWarehouseId, it.productId,
+            found.orderType === 'Outbound' ? 'Outbound' : 'TransferOut',
+            -it.quantity, r.availableQty, found, oOpId,
+            found.orderType === 'Outbound'
+              ? '出库单 ' + found.orderNo + ' 发货出库'
+              : '调拨单 ' + found.orderNo + ' 发出至 ' + oToWh.name
+          );
+          checkAlert(found.fromWarehouseId, it.productId);
+        });
+
+        found.status = 'InTransit';
+        found.shippedAt = iso(ts);
+        found.updatedAt = iso(ts);
+      } else if (target === 'Completed') {
+        if (found.status === 'Pending' && found.orderType === 'Inbound') {
+          if (!oToWh) fail(400, '单据缺少收货仓库，无法入库');
+          found.items.forEach(function (it) {
+            var r = invRow(db, found.toWarehouseId, it.productId);
+            r.availableQty += it.quantity;
+            pushLog(db, ts, found.toWarehouseId, it.productId, 'Inbound', it.quantity, r.availableQty, found, oOpId, '入库单 ' + found.orderNo + ' 验收入库');
+          });
+        } else if (found.status === 'InTransit' && found.orderType !== 'Inbound') {
+          found.items.forEach(function (it) {
+            var src = invRow(db, found.fromWarehouseId, it.productId);
+            if (src) src.lockedQty = Math.max(0, src.lockedQty - it.quantity);
+            if (found.orderType === 'Transfer') {
+              var dst = invRow(db, found.toWarehouseId, it.productId);
+              dst.availableQty += it.quantity;
+              pushLog(db, ts, found.toWarehouseId, it.productId, 'TransferIn', it.quantity, dst.availableQty, found, oOpId, '调拨单 ' + found.orderNo + ' 自 ' + oFromWh.name + ' 调入');
+            }
+          });
+        } else if (found.status === 'Pending') {
+          fail(400, '单据尚未发货，不能直接签收');
+        } else {
+          fail(400, '单据当前状态为「' + (STATUS_LABEL[found.status] || found.status) + '」，无法执行该操作');
+        }
+
+        found.status = 'Completed';
+        found.completedAt = iso(ts);
+        found.updatedAt = iso(ts);
+      } else {
+        fail(400, '不支持的目标状态，仅支持 InTransit / Completed');
+      }
+
+      saveDb(db);
+      var updatedDto = enrichOrder(db, found);
+      var notifyWhs = [found.fromWarehouseId, found.toWarehouseId].filter(function (x) { return x != null; });
+      emit('ReceiveOrderStatusChanged', [found.id, found.status], notifyWhs);
+      alerts.forEach(function (a) { emit('ReceiveLowStockAlert', [a], null); });
+      return updatedDto;
+    }
+
+    fail(400, '未找到接口：' + method + ' ' + path);
+    return result;
+  }
+
+  function reset() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) { /* ignore */ }
+    return loadDb();
+  }
+
+  window.SV = window.SV || {};
+  window.SV.mock = {
+    handle: handle,
+    reset: reset,
+    STORAGE_KEY: STORAGE_KEY,
+    OPERATORS: OPERATORS,
+    TYPE_LABEL: TYPE_LABEL
+  };
+})();
