@@ -182,6 +182,14 @@
     return l;
   }
 
+  // 仓库：兼容后端 address 与 Mock location 字段
+  function normalizeWarehouse(w) {
+    if (!w || typeof w !== 'object') return w;
+    if (w.location === undefined && w.address !== undefined) w.location = w.address;
+    if (w.address === undefined && w.location !== undefined) w.address = w.location;
+    return w;
+  }
+
   function mapList(fn) {
     return function (data) { return Array.isArray(data) ? data.map(fn) : data; };
   }
@@ -193,7 +201,16 @@
 
     /* 仓库 */
     getWarehouses: function () {
-      return request('GET', '/warehouses');
+      return request('GET', '/warehouses').then(mapList(normalizeWarehouse));
+    },
+    createWarehouse: function (payload) {
+      return request('POST', '/warehouses', { body: payload }).then(normalizeWarehouse);
+    },
+    updateWarehouse: function (warehouseId, payload) {
+      return request('PUT', '/warehouses/' + encodeURIComponent(warehouseId), { body: payload }).then(normalizeWarehouse);
+    },
+    deleteWarehouse: function (warehouseId) {
+      return request('DELETE', '/warehouses/' + encodeURIComponent(warehouseId));
     },
 
     /* 商品 */
@@ -202,6 +219,9 @@
     },
     createProduct: function (payload) {
       return request('POST', '/products', { body: payload });
+    },
+    updateProduct: function (productId, payload) {
+      return request('PUT', '/products/' + encodeURIComponent(productId), { body: payload });
     },
 
     /* 库存 */

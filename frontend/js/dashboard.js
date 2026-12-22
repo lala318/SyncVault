@@ -70,13 +70,15 @@
   function warehouseStats() {
     return state.warehouses.map(function (w) {
       var rows = state.inventories.filter(function (r) { return r.warehouseId === w.id; });
-      var available = 0, locked = 0, target = 0, warn = 0;
+      var available = 0, locked = 0, autoTarget = 0, warn = 0;
       rows.forEach(function (r) {
         available += Number(r.availableQty) || 0;
         locked += Number(r.lockedQty) || 0;
-        target += safetyOf(r) * TARGET_MULTIPLIER;
+        autoTarget += safetyOf(r) * TARGET_MULTIPLIER;
         if (isWarnRow(r)) warn += 1;
       });
+      var customTarget = w.targetStock != null && Number(w.targetStock) > 0 ? Number(w.targetStock) : null;
+      var target = customTarget != null ? customTarget : autoTarget;
       var ratio = target > 0 ? available / target : (available > 0 ? 1 : 0);
       var level = ratio >= GREEN_RATIO ? 'green' : (ratio >= YELLOW_RATIO ? 'yellow' : 'red');
       return {
@@ -85,6 +87,7 @@
         available: available,
         locked: locked,
         target: target,
+        isCustomTarget: customTarget != null,
         warn: warn,
         ratio: ratio,
         level: level
@@ -172,7 +175,7 @@
               '<span class="level-bar__tick" style="left:' + tickYellow + '%;"></span>' +
               '<span class="level-bar__tick" style="left:' + tickGreen + '%;"></span>' +
             '</div>' +
-            '<div class="level-scale"><span>0</span><span>目标库存 ' + fmt.num(s.target) + '</span><span>100%</span></div>' +
+            '<div class="level-scale"><span>0</span><span>目标库存 ' + fmt.num(s.target) + (s.isCustomTarget ? '（自定义）' : '（自动）') + '</span><span>100%</span></div>' +
           '</div>' +
         '</div>' +
         '<div class="level-stats">' +

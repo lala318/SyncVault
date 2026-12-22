@@ -23,8 +23,12 @@
 | 模块 | 请求方式与路径 | 功能说明 | 核心请求参数 / Body 示例 |
 | --- | --- | --- | --- |
 | **仓库** | `GET /warehouses` | 获取所有仓库列表 | 无 |
+| **仓库** | `POST /warehouses` | 新建仓库 | `{"name": "D仓", "address": "北京市...", "targetStock": 3000}`（`targetStock` 可空） |
+| **仓库** | `PUT /warehouses/{id}` | 修改仓库信息 / 目标库存 | 同 `POST /warehouses`（整体更新） |
+| **仓库** | `DELETE /warehouses/{id}` | 删除仓库 | 仅允许删除无关联单据、无流水且库存全为 0 的仓库 |
 | **商品** | `GET /products` | 获取商品 SKU 列表 | Query: `?keyword=螺丝`（可选） |
 | **商品** | `POST /products` | 新增商品 SKU | `{"skuCode": "SKU001", "name": "M6螺丝", "unit": "盒", "safetyStock": 50}` |
+| **商品** | `PUT /products/{id}` | 修改商品信息与安全库存预警线 | 同 `POST /products`（整体更新） |
 | **库存** | `GET /inventories` | 查询实时库存与水位 | Query: `?warehouseId=1`（返回含 `availableQty`、`lockedQty`、`isWarning`） |
 | **流水** | `GET /inventory-logs` | 查询库存变动流水 | Query: `?warehouseId=1&productId=2` |
 | **单据** | `GET /orders` | 获取单据列表（大屏/后台） | Query: `?warehouseId=1&status=Pending` |

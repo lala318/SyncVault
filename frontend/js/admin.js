@@ -53,6 +53,8 @@
     logPage: 1,
     // 表单
     orderForm: { type: 'Inbound', items: [] },
+    editingProductId: null,
+    editingWarehouseId: null,
     submitting: false
   };
 
@@ -306,13 +308,16 @@
       return '<span class="order-done-text">' + icon('checkCircle') + (order.orderType === 'Inbound' ? '已入库' : (order.orderType === 'Outbound' ? '已出库' : '已签收')) + '</span>';
     }
     if (order.status === 'Pending') {
+      var primaryBtn;
       if (order.orderType === 'Inbound') {
-        return '<button type="button" class="sv-btn is-success is-sm" data-action="complete" data-id="' + order.id + '">' + icon('check') + '确认入库</button>';
+        primaryBtn = '<button type="button" class="sv-btn is-success is-sm" data-action="complete" data-id="' + order.id + '">' + icon('check') + '确认入库</button>';
+      } else if (order.orderType === 'Outbound') {
+        primaryBtn = '<button type="button" class="sv-btn is-primary is-sm" data-action="dispatch" data-id="' + order.id + '">' + icon('truck') + '确认出库</button>';
+      } else {
+        primaryBtn = '<button type="button" class="sv-btn is-primary is-sm" data-action="ship" data-id="' + order.id + '">' + icon('truck') + '确认发货</button>';
       }
-      if (order.orderType === 'Outbound') {
-        return '<button type="button" class="sv-btn is-primary is-sm" data-action="dispatch" data-id="' + order.id + '">' + icon('truck') + '确认出库</button>';
-      }
-      return '<button type="button" class="sv-btn is-primary is-sm" data-action="ship" data-id="' + order.id + '">' + icon('truck') + '确认发货</button>';
+      var cancelBtn = '<button type="button" class="sv-btn is-ghost is-sm" data-action="cancel" data-id="' + order.id + '" title="取消单据">' + icon('x') + '取消</button>';
+      return '<div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' + primaryBtn + cancelBtn + '</div>';
     }
     if (order.status === 'InTransit') {
       return '<button type="button" class="sv-btn is-success is-sm" data-action="receive" data-id="' + order.id + '">' + icon('checkCircle') + '确认签收</button>';
@@ -326,7 +331,7 @@
     if (!wrap) return;
 
     // 状态分段计数
-    var counts = { all: state.orders.length, Pending: 0, InTransit: 0, Completed: 0 };
+    var counts = { all: state.orders.length, Pending: 0, InTransit: 0, Completed: 0, Cancelled: 0 };
     state.orders.forEach(function (o) { if (counts[o.status] != null) counts[o.status] += 1; });
     $$('#orderStatusSeg button').forEach(function (btn) {
       var key = btn.getAttribute('data-status');
@@ -482,6 +487,29 @@
             ? '签收后将核销发出仓的在途锁定，并把商品数量计入收货仓的可用库存。'
             : '签收后将核销在途锁定，完成本次出库。') + '</span></div>'
       };
+    } else if (action === 'cancel') {
+      targetStatus = 'Cancelled';
+      var hasLock = order.orderType !== 'Inbound';
+      opts = {
+        title: '取消单据',
+        subtitle: order.orderNo + ' · ' + ((SV.ORDER_TYPE[order.orderType] || {}).label || '') + '单',
+        icon: 'alert',
+        tone: 'danger',
+        confirmText: '确认取消',
+        loadingText: '正在取消…',
+        html: confirmSummary([
+          ['流转仓库', order.orderType === 'Inbound'
+            ? '外部 → ' + esc(order.toWarehouseName || '—')
+            : (order.orderType === 'Outbound'
+              ? esc(order.fromWarehouseName || '—') + ' → 外部客户'
+              : esc(order.fromWarehouseName || '—') + ' → ' + esc(order.toWarehouseName || '—'))],
+          ['商品明细', itemsTextList(order)]
+        ]) + '<div class="confirm-note">' + icon('alert') + '<span>' +
+          (hasLock
+            ? '取消后单据将标记为「已取消」，并释放发出仓已锁定的库存（返回可用库存）。此操作不可撤销。'
+            : '取消后单据将标记为「已取消」，不会影响仓库库存。此操作不可撤销。') +
+          '</span></div>'
+      };
     } else {
       return;
     }
@@ -490,7 +518,7 @@
       markMutation(order.id, targetStatus);
       return api.updateOrderStatus(order.id, targetStatus, OPERATOR.id).then(function (updated) {
         SV.toast.success(
-          action === 'ship' ? '发货成功' : (action === 'dispatch' ? '出库成功' : (action === 'complete' ? '入库成功' : '签收成功')),
+          action === 'ship' ? '发货成功' : (action === 'dispatch' ? '出库成功' : (action === 'complete' ? '入库成功' : (action === 'cancel' ? '已取消单据' : '签收成功'))),
           order.orderNo + ' 已更新为「' + (SV.ORDER_STATUS[targetStatus] || {}).label + '」'
         );
         return refreshAfterMutation();
@@ -566,7 +594,10 @@
         '<td><div class="stock-chips">' + chips +
           (warnCount ? '<span class="stock-chip is-warn">' + icon('alert') + ' ' + warnCount + ' 仓预警</span>' : '') +
         '</div></td>' +
-        '<td class="is-right"><button type="button" class="sv-btn is-ghost is-sm" data-action="view-logs" data-id="' + p.id + '">' + icon('history') + '查看流水</button></td>' +
+        '<td class="is-right"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' +
+          '<button type="button" class="sv-btn is-soft is-sm" data-action="edit-product" data-id="' + p.id + '">' + icon('edit') + '编辑</button>' +
+          '<button type="button" class="sv-btn is-ghost is-sm" data-action="view-logs" data-id="' + p.id + '">' + icon('history') + '查看流水</button>' +
+        '</div></td>' +
         '</tr>';
     });
     html += '</tbody></table></div>';
@@ -582,11 +613,11 @@
     if (!wrap) return;
     $('#warehouseCount').textContent = '共 ' + state.warehouses.length + ' 个仓库';
     if (!state.warehouses.length) {
-      wrap.innerHTML = emptyHtml('warehouse', '还没有仓库', '请先在后端初始化仓库数据。');
+      wrap.innerHTML = emptyHtml('warehouse', '还没有仓库', '点击「新建仓库」添加第一个仓库。');
       return;
     }
     var html = '<div class="sv-table-wrap"><table class="sv-table"><thead><tr>' +
-      '<th>仓库</th><th>仓库地址</th><th>负责人</th><th>库存概况</th><th class="is-right">操作</th>' +
+      '<th>仓库</th><th>仓库地址</th><th>库存概况</th><th class="is-right">操作</th>' +
       '</tr></thead><tbody>';
     state.warehouses.forEach(function (w) {
       var rows = state.inventories.filter(function (r) { return r.warehouseId === w.id; });
@@ -596,23 +627,25 @@
         totalLocked += Number(r.lockedQty) || 0;
         if (r.isWarning) warnCount += 1;
       });
+      var hasTarget = w.targetStock != null && Number(w.targetStock) > 0;
       html += '<tr>' +
         '<td><div class="wh-cell"><span class="cell-icon tone-info">' + icon('warehouse') + '</span><div>' +
           '<div class="wh-cell__name">' + esc(w.name) + '</div>' +
           '<div class="wh-cell__code">' + esc(w.code || ('WH-' + w.id)) + '</div>' +
         '</div></div></td>' +
-        '<td><div style="display:flex;align-items:flex-start;gap:6px;max-width:340px;"><span class="sv-muted" style="margin-top:2px;">' + icon('pin') + '</span><span>' + esc(w.location || '—') + '</span></div></td>' +
-        '<td><div class="manager-cell"><span class="avatar-sm">' + esc(String(w.manager || '仓').slice(0, 1)) + '</span><div>' +
-          '<div class="manager-cell__name">' + esc(w.manager || '—') + '</div>' +
-          '<div class="manager-cell__phone">' + esc(w.phone || '—') + '</div>' +
-        '</div></div></td>' +
+        '<td><div style="display:flex;align-items:flex-start;gap:6px;max-width:340px;"><span class="sv-muted" style="margin-top:2px;">' + icon('pin') + '</span><span>' + esc(w.address || w.location || '—') + '</span></div></td>' +
         '<td><div class="stock-chips">' +
           '<span class="stock-chip">SKU <b>' + rows.length + '</b></span>' +
           '<span class="stock-chip">可用 <b>' + fmt.num(totalAvail) + '</b></span>' +
-          '<span class="stock-chip">在途锁定 <b>' + fmt.num(totalLocked) + '</b></span>' +
+          '<span class="stock-chip">锁定 <b>' + fmt.num(totalLocked) + '</b></span>' +
+          '<span class="stock-chip" title="' + (hasTarget ? '自定义目标库存' : '按各商品安全库存×3 自动计算') + '">目标 <b>' + (hasTarget ? fmt.num(w.targetStock) : '自动') + '</b></span>' +
           (warnCount ? '<span class="stock-chip is-warn">' + icon('alert') + ' 预警 <b>' + warnCount + '</b> 项</span>' : '') +
         '</div></td>' +
-        '<td class="is-right"><button type="button" class="sv-btn is-soft is-sm" data-action="view-stock" data-id="' + w.id + '">' + icon('layers') + '查看库存</button></td>' +
+        '<td class="is-right"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' +
+          '<button type="button" class="sv-btn is-soft is-sm" data-action="view-stock" data-id="' + w.id + '">' + icon('layers') + '查看库存</button>' +
+          '<button type="button" class="sv-btn is-ghost is-sm" data-action="edit-warehouse" data-id="' + w.id + '">' + icon('edit') + '编辑</button>' +
+          '<button type="button" class="sv-btn is-ghost is-sm" data-action="delete-warehouse" data-id="' + w.id + '" style="color:var(--sv-danger-text,#f87171);">' + icon('trash') + '删除</button>' +
+        '</div></td>' +
         '</tr>';
     });
     html += '</tbody></table></div>';
@@ -624,7 +657,12 @@
     if (!wh) return;
     var modal = $('#whStockModal');
     $('#whStockTitle').textContent = wh.name + ' · 实时库存';
-    $('#whStockSubtitle').textContent = (wh.location || '') + ' · 负责人 ' + (wh.manager || '—');
+    var subParts = [];
+    if (wh.address || wh.location) subParts.push(wh.address || wh.location);
+    subParts.push(wh.targetStock != null && Number(wh.targetStock) > 0
+      ? '目标库存 ' + fmt.num(wh.targetStock) + '（自定义）'
+      : '目标库存：按安全库存 × 3 自动计算');
+    $('#whStockSubtitle').textContent = subParts.join(' · ');
     $('#whStockSummary').innerHTML = '';
     $('#whStockTable').innerHTML = loadingRows(6, 6);
     SV.Modal.open(modal);
@@ -1060,13 +1098,27 @@
     box.hidden = false;
   }
 
-  function openProductModal() {
+  function openProductModal(product) {
     $('#productForm').reset();
     showProductError('');
+    if (product) {
+      state.editingProductId = product.id;
+      $('#productModalTitle').textContent = '编辑商品 SKU';
+      $('#productModalSub').textContent = '修改商品信息与安全库存预警线，变更将立即影响库存预警判定';
+      $('#pSku').value = product.skuCode || '';
+      $('#pName').value = product.name || '';
+      $('#pUnit').value = product.unit || '';
+      $('#pSafety').value = product.safetyStock != null ? product.safetyStock : 0;
+    } else {
+      state.editingProductId = null;
+      $('#productModalTitle').textContent = '新增商品 SKU';
+      $('#productModalSub').textContent = '新商品将自动在全部仓库建立库存档案（初始可用库存为 0）';
+    }
     SV.Modal.open($('#productModal'));
   }
 
   function submitProduct() {
+    var editingId = state.editingProductId;
     var sku = $('#pSku').value.trim();
     var name = $('#pName').value.trim();
     var unit = $('#pUnit').value.trim();
@@ -1081,7 +1133,7 @@
       $('#pSafety').focus();
       return;
     }
-    if (state.products.some(function (p) { return String(p.skuCode).toLowerCase() === sku.toLowerCase(); })) {
+    if (state.products.some(function (p) { return p.id !== editingId && String(p.skuCode).toLowerCase() === sku.toLowerCase(); })) {
       showProductError('SKU 编码「' + sku + '」已存在，请更换后重试');
       $('#pSku').focus();
       return;
@@ -1090,20 +1142,135 @@
     var btn = $('#productSubmitBtn');
     setBtnLoading(btn, true, '保存中…');
 
-    api.createProduct({ skuCode: sku, name: name, unit: unit, safetyStock: safety }).then(function (p) {
+    var payload = { skuCode: sku, name: name, unit: unit, safetyStock: safety };
+    var req = editingId != null ? api.updateProduct(editingId, payload) : api.createProduct(payload);
+
+    req.then(function (p) {
       SV.Modal.close($('#productModal'));
-      SV.toast.success('商品已创建', p.skuCode + ' · ' + p.name + '，已为全部仓库建立库存档案');
-      return Promise.all([api.getProducts(), api.getInventories()]).then(function (res) {
+      SV.toast.success(
+        editingId != null ? '商品已更新' : '商品已创建',
+        editingId != null
+          ? p.skuCode + ' · ' + p.name + '（安全库存 ' + p.safetyStock + '）'
+          : p.skuCode + ' · ' + p.name + '，已为全部仓库建立库存档案'
+      );
+      return Promise.all([api.getProducts(), api.getInventories(), api.getOrders()]).then(function (res) {
         state.products = res[0] || [];
         state.inventories = res[1] || [];
-        renderNavCounts();
-        renderStats();
-        renderCurrentView();
+        state.orders = res[2] || [];
+        renderAll();
       });
     }).catch(function (err) {
       showProductError((err && err.message) || '保存失败，请稍后重试');
     }).then(function () {
       setBtnLoading(btn, false);
+    });
+  }
+
+  /* ==================================================================
+   * 新建 / 编辑 / 删除仓库弹窗
+   * ================================================================== */
+
+  function showWarehouseError(msg) {
+    var box = $('#warehouseFormError');
+    if (!msg) { box.hidden = true; box.innerHTML = ''; return; }
+    box.innerHTML = icon('alert') + '<span>' + esc(msg) + '</span>';
+    box.hidden = false;
+  }
+
+  function openWarehouseModal(wh) {
+    $('#warehouseForm').reset();
+    showWarehouseError('');
+    if (wh) {
+      state.editingWarehouseId = wh.id;
+      $('#warehouseModalTitle').textContent = '编辑仓库';
+      $('#warehouseModalSub').textContent = '修改仓库名称、地址及监控看板的目标库存基准';
+      $('#wName').value = wh.name || '';
+      $('#wAddress').value = wh.address || wh.location || '';
+      $('#wTargetStock').value = wh.targetStock != null && Number(wh.targetStock) > 0 ? wh.targetStock : '';
+    } else {
+      state.editingWarehouseId = null;
+      $('#warehouseModalTitle').textContent = '新建仓库';
+      $('#warehouseModalSub').textContent = '创建后可在单据中选择该仓库，并在监控看板查看水位';
+    }
+    SV.Modal.open($('#warehouseModal'));
+  }
+
+  function submitWarehouse() {
+    var editingId = state.editingWarehouseId;
+    var name = $('#wName').value.trim();
+    var address = $('#wAddress').value.trim();
+    var targetRaw = $('#wTargetStock').value.trim();
+
+    if (!name) { showWarehouseError('请填写仓库名称'); $('#wName').focus(); return; }
+    if (state.warehouses.some(function (w) { return w.id !== editingId && String(w.name) === name; })) {
+      showWarehouseError('仓库名称「' + name + '」已存在，请更换后重试');
+      $('#wName').focus();
+      return;
+    }
+    var targetStock = null;
+    if (targetRaw !== '') {
+      var t = Number(targetRaw);
+      if (!isFinite(t) || t < 1 || Math.floor(t) !== t) {
+        showWarehouseError('目标库存必须为正整数（留空表示自动计算）');
+        $('#wTargetStock').focus();
+        return;
+      }
+      targetStock = t;
+    }
+    showWarehouseError('');
+    var btn = $('#warehouseSubmitBtn');
+    setBtnLoading(btn, true, '保存中…');
+
+    var payload = { name: name, address: address || null, targetStock: targetStock };
+    var req = editingId != null ? api.updateWarehouse(editingId, payload) : api.createWarehouse(payload);
+
+    req.then(function (w) {
+      SV.Modal.close($('#warehouseModal'));
+      SV.toast.success(
+        editingId != null ? '仓库已更新' : '仓库已创建',
+        w.name + (w.targetStock != null ? ' · 目标库存 ' + fmt.num(w.targetStock) : ' · 目标库存自动计算')
+      );
+      return Promise.all([api.getWarehouses(), api.getInventories(), api.getOrders()]).then(function (res) {
+        state.warehouses = res[0] || [];
+        state.inventories = res[1] || [];
+        state.orders = res[2] || [];
+        renderAll();
+        joinAllGroups();
+      });
+    }).catch(function (err) {
+      showWarehouseError((err && err.message) || '保存失败，请稍后重试');
+    }).then(function () {
+      setBtnLoading(btn, false);
+    });
+  }
+
+  function confirmDeleteWarehouse(warehouseId) {
+    var wh = warehouseById(warehouseId);
+    if (!wh) return;
+    SV.confirm({
+      title: '删除仓库',
+      subtitle: wh.name + ' · ' + (wh.code || ('WH-' + wh.id)),
+      icon: 'trash',
+      tone: 'danger',
+      confirmText: '确认删除',
+      loadingText: '正在删除…',
+      html: confirmSummary([
+        ['仓库名称', esc(wh.name)],
+        ['仓库地址', esc(wh.address || wh.location || '—')]
+      ]) + '<div class="confirm-note">' + icon('alert') +
+        '<span>仅允许删除无任何关联单据、无流水且库存全为 0 的仓库，以保证账目可追溯。</span></div>',
+      onConfirm: function () {
+        return api.deleteWarehouse(wh.id).then(function () {
+          if (String(state.orderWarehouseId) === String(wh.id)) state.orderWarehouseId = '';
+          if (String(state.logWarehouseId) === String(wh.id)) state.logWarehouseId = '';
+          SV.toast.success('仓库已删除', '已删除「' + wh.name + '」');
+          return Promise.all([api.getWarehouses(), api.getInventories()]).then(function (res) {
+            state.warehouses = res[0] || [];
+            state.inventories = res[1] || [];
+            renderAll();
+          });
+        });
+      }
     });
   }
 
@@ -1301,21 +1468,37 @@
       state.productKeyword = this.value || '';
       renderProducts();
     }, 160));
-    // 商品：查看流水
+    // 商品：编辑 / 查看流水
     $('#productsTableWrap').addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-action="view-logs"]');
+      var btn = e.target.closest('[data-action]');
       if (!btn) return;
-      state.logWarehouseId = '';
-      state.logProductId = btn.getAttribute('data-id');
-      state.logPage = 1;
-      switchView('logs');
+      var act = btn.getAttribute('data-action');
+      var id = btn.getAttribute('data-id');
+      if (act === 'edit-product') {
+        var prod = productById(id);
+        if (prod) openProductModal(prod);
+      } else if (act === 'view-logs') {
+        state.logWarehouseId = '';
+        state.logProductId = id;
+        state.logPage = 1;
+        switchView('logs');
+      }
     });
 
-    // 仓库：查看库存
+    // 仓库：新建 / 查看库存 / 编辑 / 删除
+    $('#btnNewWarehouse').addEventListener('click', function () { openWarehouseModal(null); });
     $('#warehousesTableWrap').addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-action="view-stock"]');
+      var btn = e.target.closest('[data-action]');
       if (!btn) return;
-      openWarehouseStock(btn.getAttribute('data-id'));
+      var act = btn.getAttribute('data-action');
+      var id = btn.getAttribute('data-id');
+      if (act === 'view-stock') openWarehouseStock(id);
+      else if (act === 'edit-warehouse') {
+        var wh = warehouseById(id);
+        if (wh) openWarehouseModal(wh);
+      } else if (act === 'delete-warehouse') {
+        confirmDeleteWarehouse(id);
+      }
     });
 
     // 流水：筛选与分页
@@ -1388,12 +1571,19 @@
     $('#orderSubmitBtn').addEventListener('click', submitOrder);
     $('#orderForm').addEventListener('submit', function (e) { e.preventDefault(); submitOrder(); });
 
-    // 新增商品弹窗
-    $('#btnNewProduct').addEventListener('click', openProductModal);
+    // 新增/编辑商品弹窗
+    $('#btnNewProduct').addEventListener('click', function () { openProductModal(null); });
     $('#productSubmitBtn').addEventListener('click', submitProduct);
     $('#productForm').addEventListener('submit', function (e) { e.preventDefault(); submitProduct(); });
     ['#pSku', '#pName', '#pUnit', '#pSafety'].forEach(function (sel) {
       $(sel).addEventListener('input', function () { showProductError(''); });
+    });
+
+    // 新建/编辑仓库弹窗
+    $('#warehouseSubmitBtn').addEventListener('click', submitWarehouse);
+    $('#warehouseForm').addEventListener('submit', function (e) { e.preventDefault(); submitWarehouse(); });
+    ['#wName', '#wAddress', '#wTargetStock'].forEach(function (sel) {
+      $(sel).addEventListener('input', function () { showWarehouseError(''); });
     });
 
     // 预警面板
@@ -1452,6 +1642,7 @@
     loadAlerts();
     SV.Modal.bind($('#orderModal'));
     SV.Modal.bind($('#productModal'));
+    SV.Modal.bind($('#warehouseModal'));
     SV.Modal.bind($('#whStockModal'));
     bindEvents();
     renderAlertCenter();

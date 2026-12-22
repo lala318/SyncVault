@@ -138,6 +138,7 @@
               <button type="button" data-status="Pending">待处理<span class="cnt" data-cnt="Pending">0</span></button>
               <button type="button" data-status="InTransit">在途<span class="cnt" data-cnt="InTransit">0</span></button>
               <button type="button" data-status="Completed">已完成<span class="cnt" data-cnt="Completed">0</span></button>
+              <button type="button" data-status="Cancelled">已取消<span class="cnt" data-cnt="Cancelled">0</span></button>
             </div>
             <select class="sv-select" id="orderWarehouseFilter" aria-label="按仓库筛选单据" style="width: 172px; height: 36px; font-size: 13.5px;"></select>
             <div class="spacer"></div>
@@ -170,7 +171,8 @@
           <div class="panel__toolbar">
             <div class="toolbar-title"><i data-icon="warehouse"></i>仓库列表 <span class="toolbar-meta" id="warehouseCount"></span></div>
             <div class="spacer"></div>
-            <span class="toolbar-meta">点击「查看库存」可查看该仓商品明细</span>
+            <span class="toolbar-meta">点击「查看库存」可查看明细，或调整目标库存</span>
+            <button type="button" class="sv-btn is-primary" id="btnNewWarehouse"><i data-icon="plus"></i>新建仓库</button>
           </div>
           <div id="warehousesTableWrap"></div>
         </div>
@@ -283,7 +285,7 @@
       <div class="sv-modal__head">
         <div>
           <div class="sv-modal__title" id="productModalTitle">新增商品 SKU</div>
-          <div class="sv-modal__sub">新商品将自动在全部仓库建立库存档案（初始可用库存为 0）</div>
+          <div class="sv-modal__sub" id="productModalSub">新商品将自动在全部仓库建立库存档案（初始可用库存为 0）</div>
         </div>
         <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
       </div>
@@ -331,6 +333,44 @@
     </div>
   </div>
 
+  <!-- ======================= 新建/编辑仓库弹窗 ======================= -->
+  <div class="sv-modal" id="warehouseModal" role="dialog" aria-modal="true" aria-labelledby="warehouseModalTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="warehouseModalTitle">新建仓库</div>
+          <div class="sv-modal__sub" id="warehouseModalSub">维护仓库名称、地址及监控看板的目标库存基准</div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <form id="warehouseForm" novalidate autocomplete="off">
+          <div class="form-grid">
+            <div class="sv-field span-2">
+              <label for="wName">仓库名称<span class="req">*</span></label>
+              <input class="sv-input" id="wName" data-autofocus maxlength="100" placeholder="如 D仓 / 华北分仓">
+            </div>
+            <div class="sv-field span-2">
+              <label for="wAddress">仓库地址</label>
+              <input class="sv-input" id="wAddress" maxlength="200" placeholder="如 北京市顺义区空港物流园（可选）">
+            </div>
+            <div class="sv-field span-2">
+              <label for="wTargetStock">目标库存（水位基准）</label>
+              <input class="sv-input" id="wTargetStock" type="number" min="1" step="1" placeholder="留空则按「各商品安全库存 × 3 之和」自动计算">
+              <div class="hint">监控看板以目标库存作为 100% 水位线：≥70% 充足、40%–70% 关注、&lt;40% 告急。</div>
+            </div>
+          </div>
+          <div class="form-error" id="warehouseFormError" hidden></div>
+        </form>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>取消</button>
+        <button type="button" class="sv-btn is-primary" id="warehouseSubmitBtn"><i data-icon="check"></i>保存仓库</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ======================= 仓库库存弹窗 ======================= -->
   <div class="sv-modal" id="whStockModal" role="dialog" aria-modal="true" aria-labelledby="whStockTitle">
     <div class="sv-modal__backdrop" data-modal-close></div>
@@ -355,11 +395,11 @@
   <!-- ======================= 脚本 ======================= -->
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="js/config.js"></script>
-  <script src="js/mock.js"></script>
-  <script src="js/api.js"></script>
+  <script src="js/mock.js?v=2"></script>
+  <script src="js/api.js?v=2"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
-  <script src="js/signalr-client.js"></script>
-  <script src="js/common.js"></script>
-  <script src="js/admin.js"></script>
+  <script src="js/signalr-client.js?v=2"></script>
+  <script src="js/common.js?v=2"></script>
+  <script src="js/admin.js?v=2"></script>
 </body>
 </html>

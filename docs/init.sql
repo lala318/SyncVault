@@ -13,8 +13,14 @@ IF OBJECT_ID(N'dbo.Warehouses') IS NULL
 CREATE TABLE dbo.Warehouses (
     Id      INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Warehouses PRIMARY KEY,
     Name    NVARCHAR(100) NOT NULL,
-    Address NVARCHAR(200) NULL
+    Address NVARCHAR(200) NULL,
+    TargetStock INT NULL   -- 目标库存（看板水位基准），NULL=按 安全库存×3 自动计算
 );
+GO
+
+/* 兼容旧库：补 TargetStock 列 */
+IF COL_LENGTH(N'dbo.Warehouses', N'TargetStock') IS NULL
+    ALTER TABLE dbo.Warehouses ADD TargetStock INT NULL;
 GO
 
 IF OBJECT_ID(N'dbo.Products') IS NULL

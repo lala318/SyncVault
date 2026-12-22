@@ -24,6 +24,9 @@ public class Warehouse
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Address { get; set; }
+
+    /// <summary>仓库目标库存（看板水位的 100% 基准）；为空时按「各商品安全库存 × 3 之和」自动计算</summary>
+    public int? TargetStock { get; set; }
 }
 
 public class Product

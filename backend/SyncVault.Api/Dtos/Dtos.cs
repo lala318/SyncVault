@@ -8,6 +8,21 @@ public class WarehouseDto
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Address { get; set; }
+    /// <summary>目标库存；null 表示按「安全库存 × 3 之和」自动计算</summary>
+    public int? TargetStock { get; set; }
+}
+
+/// <summary>新建 / 修改仓库（PUT 为整体更新）</summary>
+public class WarehouseRequest
+{
+    [Required(ErrorMessage = "name 不能为空"), StringLength(100, ErrorMessage = "name 最长 100 个字符")]
+    public string Name { get; set; } = string.Empty;
+
+    [StringLength(200, ErrorMessage = "address 最长 200 个字符")]
+    public string? Address { get; set; }
+
+    [Range(1, 1_000_000_000, ErrorMessage = "targetStock 必须为正整数（留空表示自动计算）")]
+    public int? TargetStock { get; set; }
 }
 
 public class ProductDto

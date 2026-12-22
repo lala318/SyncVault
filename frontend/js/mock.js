@@ -32,7 +32,7 @@
 
   var TYPE_PREFIX = { Inbound: 'IN', Outbound: 'OUT', Transfer: 'TR' };
   var TYPE_LABEL = { Inbound: '入库', Outbound: '出库', Transfer: '调拨' };
-  var STATUS_LABEL = { Pending: '待处理', InTransit: '在途', Completed: '已完成' };
+  var STATUS_LABEL = { Pending: '待处理', InTransit: '在途', Completed: '已完成', Cancelled: '已取消' };
 
   var WAREHOUSES = [
     { id: 1, code: 'WH-SH', name: '上海中心仓', location: '上海市青浦区华新镇物流园 B3 库', manager: '陈志远', phone: '021-5550-1001' },
@@ -407,6 +407,58 @@
       return db.warehouses.map(function (w) { return Object.assign({}, w); });
     }
 
+    // 仓库校验：名称必填且不重复；targetStock 留空=自动计算，否则为正整数
+    function parseWarehouseBody(selfId) {
+      var wName = String(body.name || '').trim();
+      if (!wName) fail(400, '仓库名称不能为空');
+      if (db.warehouses.some(function (w) { return w.name === wName && w.id !== selfId; })) {
+        fail(400, '仓库名称已存在：' + wName);
+      }
+      var ts = body.targetStock;
+      var target = null;
+      if (ts !== null && ts !== undefined && ts !== '') {
+        target = Number(ts);
+        if (!isFinite(target) || target < 1 || Math.floor(target) !== target) {
+          fail(400, '目标库存必须为正整数（留空表示自动计算）');
+        }
+      }
+      var addr = String(body.address || '').trim();
+      return { name: wName, location: addr || null, address: addr || null, targetStock: target };
+    }
+
+    if (method === 'POST' && path === '/warehouses') {
+      var wf = parseWarehouseBody(null);
+      var newWh = Object.assign({ id: db.warehouses.reduce(function (m, w) { return Math.max(m, w.id); }, 0) + 1 }, wf);
+      db.warehouses.push(newWh);
+      db.products.forEach(function (p) {
+        db.inventories.push({ warehouseId: newWh.id, productId: p.id, availableQty: 0, lockedQty: 0 });
+      });
+      saveDb(db);
+      return Object.assign({}, newWh);
+    }
+
+    var whMatch = path.match(/^\/warehouses\/(\d+)$/);
+    if (whMatch && (method === 'PUT' || method === 'DELETE')) {
+      var whId = Number(whMatch[1]);
+      var whObj = db.warehouses.filter(function (w) { return w.id === whId; })[0];
+      if (!whObj) fail(404, '仓库不存在：' + whId);
+      if (method === 'PUT') {
+        Object.assign(whObj, parseWarehouseBody(whId));
+        saveDb(db);
+        return Object.assign({}, whObj);
+      }
+      var relOrders = db.orders.filter(function (o) { return o.fromWarehouseId === whId || o.toWarehouseId === whId; }).length;
+      if (relOrders > 0) fail(400, '「' + whObj.name + '」已有 ' + relOrders + ' 张关联单据，为保证账目可追溯，无法删除');
+      if (db.logs.some(function (l) { return l.warehouseId === whId; })) fail(400, '「' + whObj.name + '」已有库存流水记录，为保证账目可追溯，无法删除');
+      var remain = 0;
+      db.inventories.forEach(function (i) { if (i.warehouseId === whId) remain += (i.availableQty || 0) + (i.lockedQty || 0); });
+      if (remain > 0) fail(400, '「' + whObj.name + '」仍有库存 ' + remain + '（含锁定），请先清空后再删除');
+      db.inventories = db.inventories.filter(function (i) { return i.warehouseId !== whId; });
+      db.warehouses = db.warehouses.filter(function (w) { return w.id !== whId; });
+      saveDb(db);
+      return { id: whId };
+    }
+
     /* ---------- 商品 ---------- */
     if (method === 'GET' && path === '/products') {
       var kw = String(query.keyword || '').trim().toLowerCase();
@@ -446,6 +498,31 @@
       });
       saveDb(db);
       return Object.assign({}, newProduct);
+    }
+
+    var prodMatch = path.match(/^\/products\/(\d+)$/);
+    if (method === 'PUT' && prodMatch) {
+      var pid0 = Number(prodMatch[1]);
+      var prod0 = db.products.filter(function (p) { return p.id === pid0; })[0];
+      if (!prod0) fail(404, '商品不存在：' + pid0);
+      var u = {
+        skuCode: String(body.skuCode || '').trim(),
+        name: String(body.name || '').trim(),
+        unit: String(body.unit || '').trim(),
+        safetyStock: Number(body.safetyStock)
+      };
+      if (!u.skuCode) fail(400, 'SKU 编码不能为空');
+      if (!u.name) fail(400, '商品名称不能为空');
+      if (!u.unit) fail(400, '计量单位不能为空');
+      if (db.products.some(function (p) { return p.id !== pid0 && p.skuCode.toLowerCase() === u.skuCode.toLowerCase(); })) {
+        fail(400, 'SKU 编码「' + u.skuCode + '」已存在，请更换后重试');
+      }
+      if (!isFinite(u.safetyStock) || u.safetyStock < 0 || Math.floor(u.safetyStock) !== u.safetyStock) {
+        fail(400, '安全库存必须为不小于 0 的整数');
+      }
+      Object.assign(prod0, u);
+      saveDb(db);
+      return Object.assign({}, prod0);
     }
 
     /* ---------- 实时库存 ---------- */
@@ -584,6 +661,18 @@
             safetyStock: pr.safetyStock
           });
         }
+      }
+
+      if (target === 'Cancelled') {
+        // 契约：仅 Pending 可取消（Mock 在创建时不锁库存，故取消无需释放）
+        if (found.status !== 'Pending') fail(400, '不允许的状态流转：仅「待处理」的单据可以取消');
+        found.status = 'Cancelled';
+        found.updatedAt = iso(ts);
+        saveDb(db);
+        var cancelledDto = enrichOrder(db, found);
+        emit('ReceiveOrderStatusChanged', [found.id, 'Cancelled'],
+          [found.fromWarehouseId, found.toWarehouseId].filter(function (x) { return x != null; }));
+        return cancelledDto;
       }
 
       if (target === 'InTransit') {

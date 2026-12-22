@@ -12,12 +12,77 @@ namespace SyncVault.Api.Controllers;
 [Route("api/warehouses")]
 public class WarehousesController(AppDbContext db) : ApiControllerBase
 {
+    private static WarehouseDto ToDto(Warehouse w) =>
+        new() { Id = w.Id, Name = w.Name, Address = w.Address, TargetStock = w.TargetStock };
+
     /// <summary>获取所有仓库列表</summary>
     [HttpGet]
     public async Task<IActionResult> GetAll() =>
         Success(await db.Warehouses.AsNoTracking().OrderBy(w => w.Id)
-            .Select(w => new WarehouseDto { Id = w.Id, Name = w.Name, Address = w.Address })
+            .Select(w => new WarehouseDto { Id = w.Id, Name = w.Name, Address = w.Address, TargetStock = w.TargetStock })
             .ToListAsync());
+
+    /// <summary>新建仓库（targetStock 留空表示按安全库存×3 自动计算）</summary>
+    [HttpPost]
+    public async Task<IActionResult> Create([FromBody] WarehouseRequest req)
+    {
+        var name = req.Name.Trim();
+        if (name.Length == 0) throw BusinessException.BadRequest("name 不能为空白");
+        if (await db.Warehouses.AnyAsync(w => w.Name == name))
+            throw BusinessException.BadRequest($"仓库名称已存在：{name}");
+
+        var wh = new Warehouse { Name = name, Address = NullIfBlank(req.Address), TargetStock = req.TargetStock };
+        db.Warehouses.Add(wh);
+        await db.SaveChangesAsync();
+        return Success(ToDto(wh));
+    }
+
+    /// <summary>修改仓库名称 / 地址 / 目标库存（整体更新）</summary>
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Update(int id, [FromBody] WarehouseRequest req)
+    {
+        var wh = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == id)
+                 ?? throw BusinessException.NotFound($"仓库不存在：{id}");
+        var name = req.Name.Trim();
+        if (name.Length == 0) throw BusinessException.BadRequest("name 不能为空白");
+        if (await db.Warehouses.AnyAsync(w => w.Name == name && w.Id != id))
+            throw BusinessException.BadRequest($"仓库名称已存在：{name}");
+
+        wh.Name = name;
+        wh.Address = NullIfBlank(req.Address);
+        wh.TargetStock = req.TargetStock;
+        await db.SaveChangesAsync();
+        return Success(ToDto(wh));
+    }
+
+    /// <summary>
+    /// 删除仓库。仅允许删除「没有任何单据、流水，且库存全为 0」的仓库（保证账目可追溯）；
+    /// 其库存记录（全为 0）会随仓库一并删除。
+    /// </summary>
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var wh = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == id)
+                 ?? throw BusinessException.NotFound($"仓库不存在：{id}");
+
+        var orderCount = await db.Orders.CountAsync(o => o.FromWarehouseId == id || o.ToWarehouseId == id);
+        if (orderCount > 0)
+            throw BusinessException.BadRequest($"「{wh.Name}」已有 {orderCount} 张关联单据，为保证账目可追溯，无法删除");
+        if (await db.InventoryLogs.AnyAsync(l => l.WarehouseId == id))
+            throw BusinessException.BadRequest($"「{wh.Name}」已有库存流水记录，为保证账目可追溯，无法删除");
+
+        var stocks = await db.Inventories.Where(i => i.WarehouseId == id).ToListAsync();
+        var remain = stocks.Sum(i => i.AvailableQty + i.LockedQty);
+        if (remain > 0)
+            throw BusinessException.BadRequest($"「{wh.Name}」仍有库存 {remain}（含锁定），请先清空后再删除");
+
+        db.Inventories.RemoveRange(stocks);
+        db.Warehouses.Remove(wh);
+        await db.SaveChangesAsync();
+        return Success(new { id });
+    }
+
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
 
 [ApiController]
@@ -51,6 +116,28 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
 
         var product = new Product { SkuCode = sku, Name = name, Unit = unit, SafetyStock = req.SafetyStock };
         db.Products.Add(product);
+        await db.SaveChangesAsync();
+        return Success(ToDto(product));
+    }
+
+    /// <summary>修改商品信息（SKU 编码 / 名称 / 单位 / 安全库存预警线），整体更新</summary>
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> Update(int id, [FromBody] CreateProductRequest req)
+    {
+        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == id)
+                      ?? throw BusinessException.NotFound($"商品不存在：{id}");
+        var sku = req.SkuCode.Trim();
+        var name = req.Name.Trim();
+        var unit = req.Unit.Trim();
+        if (sku.Length == 0 || name.Length == 0 || unit.Length == 0)
+            throw BusinessException.BadRequest("skuCode、name、unit 不能为空白");
+        if (await db.Products.AnyAsync(p => p.SkuCode == sku && p.Id != id))
+            throw BusinessException.BadRequest($"SKU 已存在：{sku}");
+
+        product.SkuCode = sku;
+        product.Name = name;
+        product.Unit = unit;
+        product.SafetyStock = req.SafetyStock;
         await db.SaveChangesAsync();
         return Success(ToDto(product));
     }
