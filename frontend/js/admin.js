@@ -644,7 +644,6 @@
         '<td class="is-right"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' +
           '<button type="button" class="sv-btn is-soft is-sm" data-action="view-stock" data-id="' + w.id + '">' + icon('layers') + '查看库存</button>' +
           '<button type="button" class="sv-btn is-ghost is-sm" data-action="edit-warehouse" data-id="' + w.id + '">' + icon('edit') + '编辑</button>' +
-          '<button type="button" class="sv-btn is-ghost is-sm" data-action="delete-warehouse" data-id="' + w.id + '" style="color:var(--sv-danger-text,#f87171);">' + icon('trash') + '删除</button>' +
         '</div></td>' +
         '</tr>';
     });
@@ -1180,6 +1179,7 @@
   function openWarehouseModal(wh) {
     $('#warehouseForm').reset();
     showWarehouseError('');
+    var delBtn = $('#warehouseDeleteBtn');
     if (wh) {
       state.editingWarehouseId = wh.id;
       $('#warehouseModalTitle').textContent = '编辑仓库';
@@ -1187,10 +1187,12 @@
       $('#wName').value = wh.name || '';
       $('#wAddress').value = wh.address || wh.location || '';
       $('#wTargetStock').value = wh.targetStock != null && Number(wh.targetStock) > 0 ? wh.targetStock : '';
+      if (delBtn) delBtn.hidden = false;
     } else {
       state.editingWarehouseId = null;
       $('#warehouseModalTitle').textContent = '新建仓库';
       $('#warehouseModalSub').textContent = '创建后可在单据中选择该仓库，并在监控看板查看水位';
+      if (delBtn) delBtn.hidden = true;
     }
     SV.Modal.open($('#warehouseModal'));
   }
@@ -1263,6 +1265,7 @@
         return api.deleteWarehouse(wh.id).then(function () {
           if (String(state.orderWarehouseId) === String(wh.id)) state.orderWarehouseId = '';
           if (String(state.logWarehouseId) === String(wh.id)) state.logWarehouseId = '';
+          SV.Modal.close($('#warehouseModal'));
           SV.toast.success('仓库已删除', '已删除「' + wh.name + '」');
           return Promise.all([api.getWarehouses(), api.getInventories()]).then(function (res) {
             state.warehouses = res[0] || [];
@@ -1485,7 +1488,7 @@
       }
     });
 
-    // 仓库：新建 / 查看库存 / 编辑 / 删除
+    // 仓库：新建 / 查看库存 / 编辑（删除按钮在编辑弹窗内）
     $('#btnNewWarehouse').addEventListener('click', function () { openWarehouseModal(null); });
     $('#warehousesTableWrap').addEventListener('click', function (e) {
       var btn = e.target.closest('[data-action]');
@@ -1496,8 +1499,6 @@
       else if (act === 'edit-warehouse') {
         var wh = warehouseById(id);
         if (wh) openWarehouseModal(wh);
-      } else if (act === 'delete-warehouse') {
-        confirmDeleteWarehouse(id);
       }
     });
 
@@ -1581,9 +1582,40 @@
 
     // 新建/编辑仓库弹窗
     $('#warehouseSubmitBtn').addEventListener('click', submitWarehouse);
+    $('#warehouseDeleteBtn').addEventListener('click', function () {
+      if (state.editingWarehouseId != null) confirmDeleteWarehouse(state.editingWarehouseId);
+    });
     $('#warehouseForm').addEventListener('submit', function (e) { e.preventDefault(); submitWarehouse(); });
     ['#wName', '#wAddress', '#wTargetStock'].forEach(function (sel) {
       $(sel).addEventListener('input', function () { showWarehouseError(''); });
+    });
+
+    // 深色数字微调器（替代浏览器原生浅色上下箭头）
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('.sv-stepper__btn');
+      if (!btn) return;
+      var wrap = btn.closest('.sv-stepper');
+      var input = wrap && wrap.querySelector('input[type="number"]');
+      if (!input || input.disabled) return;
+      var step = Number(input.getAttribute('step')) || 1;
+      var hasMin = input.getAttribute('min') !== null && input.getAttribute('min') !== '';
+      var min = hasMin ? Number(input.getAttribute('min')) : -Infinity;
+      var hasMax = input.getAttribute('max') !== null && input.getAttribute('max') !== '';
+      var max = hasMax ? Number(input.getAttribute('max')) : Infinity;
+      var raw = input.value.trim();
+      var next;
+      if (raw === '') {
+        next = btn.getAttribute('data-step') === 'up' ? (hasMin ? min : 1) : (hasMin ? min : 0);
+      } else {
+        var cur = Number(raw);
+        if (!isFinite(cur)) cur = hasMin ? min : 0;
+        next = btn.getAttribute('data-step') === 'up' ? cur + step : cur - step;
+      }
+      if (next < min) next = min;
+      if (next > max) next = max;
+      input.value = String(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
     });
 
     // 预警面板

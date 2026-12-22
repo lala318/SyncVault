@@ -6,7 +6,7 @@
   <title>管理后台 · SyncVault</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
-  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/common.css?v=3">
   <link rel="stylesheet" href="css/admin.css">
 </head>
 <body class="page-admin">
@@ -319,7 +319,13 @@
             </div>
             <div class="sv-field span-2">
               <label for="pSafety">安全库存警戒线<span class="req">*</span></label>
-              <input class="sv-input" id="pSafety" type="number" min="0" step="1" placeholder="低于该值时触发低库存红灯预警">
+              <div class="sv-stepper">
+                <input class="sv-input" id="pSafety" type="number" min="0" step="1" placeholder="低于该值时触发低库存红灯预警">
+                <div class="sv-stepper__btns">
+                  <button type="button" class="sv-stepper__btn" data-step="up" tabindex="-1" aria-label="增加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg></button>
+                  <button type="button" class="sv-stepper__btn" data-step="down" tabindex="-1" aria-label="减少"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+                </div>
+              </div>
               <div class="hint">任一仓库的可用库存低于该值时，系统会通过 SignalR 向管理端实时推送低库存预警。</div>
             </div>
           </div>
@@ -357,7 +363,13 @@
             </div>
             <div class="sv-field span-2">
               <label for="wTargetStock">目标库存（水位基准）</label>
-              <input class="sv-input" id="wTargetStock" type="number" min="1" step="1" placeholder="留空则按「各商品安全库存 × 3 之和」自动计算">
+              <div class="sv-stepper">
+                <input class="sv-input" id="wTargetStock" type="number" min="1" step="1" placeholder="留空则按「各商品安全库存 × 3 之和」自动计算">
+                <div class="sv-stepper__btns">
+                  <button type="button" class="sv-stepper__btn" data-step="up" tabindex="-1" aria-label="增加"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg></button>
+                  <button type="button" class="sv-stepper__btn" data-step="down" tabindex="-1" aria-label="减少"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+                </div>
+              </div>
               <div class="hint">监控看板以目标库存作为 100% 水位线：≥70% 充足、40%–70% 关注、&lt;40% 告急。</div>
             </div>
           </div>
@@ -365,6 +377,7 @@
         </form>
       </div>
       <div class="sv-modal__foot">
+        <button type="button" class="sv-btn is-ghost" id="warehouseDeleteBtn" style="margin-right:auto;color:var(--sv-danger-text,#f87171);" hidden><i data-icon="trash"></i>删除仓库</button>
         <button type="button" class="sv-btn" data-modal-close>取消</button>
         <button type="button" class="sv-btn is-primary" id="warehouseSubmitBtn"><i data-icon="check"></i>保存仓库</button>
       </div>
@@ -395,11 +408,11 @@
   <!-- ======================= 脚本 ======================= -->
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="js/config.js"></script>
-  <script src="js/mock.js?v=2"></script>
-  <script src="js/api.js?v=2"></script>
+  <script src="js/mock.js?v=3"></script>
+  <script src="js/api.js?v=3"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
-  <script src="js/signalr-client.js?v=2"></script>
-  <script src="js/common.js?v=2"></script>
-  <script src="js/admin.js?v=2"></script>
+  <script src="js/signalr-client.js?v=3"></script>
+  <script src="js/common.js?v=3"></script>
+  <script src="js/admin.js?v=3"></script>
 </body>
 </html>

@@ -70,6 +70,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   background: var(--sv-bg);
+  color-scheme: dark;
 }
 
 body {
@@ -727,6 +728,74 @@ body.sv-modal-open {
 .sv-select.is-invalid {
   border-color: var(--sv-danger);
   box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.18);
+}
+
+/* 隐藏浏览器原生浅色数字微调箭头，避免与深色表单割裂 */
+.sv-input[type="number"]::-webkit-outer-spin-button,
+.sv-input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.sv-input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 深色自定义数字微调器 */
+.sv-stepper {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+.sv-stepper .sv-input {
+  padding-right: 40px;
+}
+.sv-stepper__btns {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 32px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--sv-border);
+  border-radius: 0 9px 9px 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.025);
+}
+.sv-stepper__btn {
+  flex: 1 1 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sv-text-2);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.sv-stepper__btn + .sv-stepper__btn {
+  border-top: 1px solid var(--sv-border);
+}
+.sv-stepper__btn:hover {
+  background: rgba(79, 140, 255, 0.16);
+  color: var(--sv-text);
+}
+.sv-stepper__btn:active {
+  background: rgba(79, 140, 255, 0.28);
+}
+.sv-stepper__btn:focus-visible {
+  outline: none;
+  background: rgba(79, 140, 255, 0.2);
+  color: var(--sv-text);
+}
+.sv-stepper__btn svg {
+  width: 12px;
+  height: 12px;
+  display: block;
 }
 
 .sv-select {
