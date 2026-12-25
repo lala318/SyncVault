@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 · SyncVault</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="css/common.css?v=4">
+  <link rel="stylesheet" href="css/login.css?v=1">
+</head>
+<body class="page-admin login-body">
+
+  <div class="login-shell">
+    <!-- 左侧品牌介绍 -->
+    <aside class="login-intro">
+      <a class="login-intro__brand" href="login.html">
+        <span class="login-intro__logo"><i data-icon="box"></i></span>
+        <span>
+          <strong>SyncVault</strong>
+          <small>多仓协同 WMS · 智能调度平台</small>
+        </span>
+      </a>
+
+      <div>
+        <h1>一处登录，<br><span>三端实时联动</span></h1>
+        <p class="login-intro__desc">连接管理后台、仓库作业大屏与库存监控看板，以统一身份追踪每一笔出入库与调拨操作。</p>
+        <ul class="login-features">
+          <li>
+            <span class="login-features__icon"><i data-icon="shield"></i></span>
+            <div><strong>JWT 安全认证</strong>接口与 SignalR 实时通道统一鉴权，制单人自动绑定登录身份</div>
+          </li>
+          <li>
+            <span class="login-features__icon"><i data-icon="monitor"></i></span>
+            <div><strong>分角色权限控制</strong>管理员、调度专员、仓库作业员各司其职</div>
+          </li>
+          <li>
+            <span class="login-features__icon"><i data-icon="activity"></i></span>
+            <div><strong>实时库存同步</strong>低库存红灯预警与新任务推送即时触达</div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="login-intro__foot"><i data-icon="lock"></i><span>密码经 PBKDF2-SHA256 加密存储 · 令牌有效期 12 小时</span></div>
+    </aside>
+
+    <!-- 右侧登录表单 -->
+    <section class="login-panel">
+      <div class="login-panel__head">
+        <div>
+          <h2>欢迎回来</h2>
+          <p>请使用你的系统账号登录 SyncVault</p>
+        </div>
+        <span class="login-mode-badge" id="loginModeBadge"><i></i><span id="loginModeText">检测后端中…</span></span>
+      </div>
+
+      <div class="login-banner" id="loginBanner" hidden></div>
+
+      <form id="loginForm" novalidate autocomplete="on">
+        <div class="login-field">
+          <label for="loginUsername">账号</label>
+          <div class="login-input-wrap">
+            <span class="login-input-icon"><i data-icon="user"></i></span>
+            <input class="sv-input" id="loginUsername" name="username" type="text" autocomplete="username" placeholder="请输入登录账号，如 admin" maxlength="50" required autofocus>
+          </div>
+        </div>
+
+        <div class="login-field">
+          <label for="loginPassword">密码</label>
+          <div class="login-input-wrap has-toggle">
+            <span class="login-input-icon"><i data-icon="lock"></i></span>
+            <input class="sv-input" id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" maxlength="100" required>
+            <button type="button" class="login-pwd-toggle" id="loginPwdToggle" aria-label="显示密码" title="显示/隐藏密码"><i data-icon="eye"></i></button>
+          </div>
+        </div>
+
+        <div class="login-row">
+          <label class="login-check"><input type="checkbox" id="loginRemember" checked>记住登录状态（下次打开免登录）</label>
+        </div>
+
+        <div class="login-error" id="loginError" role="alert" hidden></div>
+
+        <button type="submit" class="sv-btn is-primary login-submit" id="loginSubmitBtn">
+          <i data-icon="logout"></i><span id="loginSubmitText">登 录</span>
+        </button>
+      </form>
+
+      <div class="login-demo">
+        <div class="login-demo__title">演示账号（点击卡片快速填入，密码均为 <b>123456</b>）</div>
+        <div class="login-demo__grid">
+          <button type="button" class="login-demo-card" data-demo-user="admin">
+            <strong>仓储主管</strong><span>admin</span>
+          </button>
+          <button type="button" class="login-demo-card" data-demo-user="lina">
+            <strong>调度专员</strong><span>lina</span>
+          </button>
+          <button type="button" class="login-demo-card" data-demo-user="screen">
+            <strong>仓库作业员</strong><span>screen</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script>window.SV_AUTH_PUBLIC = true;</script>
+  <script src="js/config.js"></script>
+  <script src="js/auth.js?v=1"></script>
+  <script src="js/mock.js?v=4"></script>
+  <script src="js/api.js?v=4"></script>
+  <script src="js/common.js?v=4"></script>
+  <script src="js/login.js?v=1"></script>
+</body>
+</html>

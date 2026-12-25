@@ -17,7 +17,7 @@
   var $$ = SV.$$;
 
   var cfg = window.SV_CONFIG || {};
-  var OPERATOR = cfg.operator || { id: 1, name: '张伟' };
+  var OPERATOR = cfg.operator || { id: 1, name: '潘子衡' };
 
   var ORDER_PAGE_SIZE = 8;
   var LOG_PAGE_SIZE = 12;
@@ -28,8 +28,15 @@
     orders: { title: '单据中心', subtitle: '管理入库、出库与跨仓调拨单据，实时跟踪流转状态' },
     products: { title: '商品管理', subtitle: '维护商品 SKU 档案与安全库存警戒线，查看各仓可用库存' },
     warehouses: { title: '仓库管理', subtitle: '查看各仓基础信息与实时库存概况' },
-    logs: { title: '库存流水', subtitle: '遵循“结果表 + 流水表”分离设计，每一笔库存变动均有据可查' }
+    logs: { title: '库存流水', subtitle: '遵循“结果表 + 流水表”分离设计，每一笔库存变动均有据可查' },
+    users: { title: '账号管理', subtitle: '管理系统登录账号与角色权限（仅仓储主管 Admin 可见与操作）' }
   };
+
+  function isAdminUser() {
+    if (window.SV && SV.auth && SV.auth.isAdmin) return SV.auth.isAdmin();
+    var u = window.SV && SV.auth && SV.auth.getUser ? SV.auth.getUser() : null;
+    return !!(u && u.role === 'Admin');
+  }
 
   var state = {
     view: 'orders',
@@ -234,6 +241,10 @@
 
   function switchView(view) {
     if (!VIEWS[view]) view = 'orders';
+    if (view === 'users' && !isAdminUser()) {
+      view = 'orders';
+      if (SV.toast) SV.toast.warning('无权访问', '账号管理仅仓储主管（Admin）可用');
+    }
     state.view = view;
     $$('#adminNav .admin-nav-item').forEach(function (btn) {
       btn.classList.toggle('is-active', btn.getAttribute('data-view') === view);
@@ -251,6 +262,7 @@
     else if (state.view === 'products') renderProducts();
     else if (state.view === 'warehouses') renderWarehouses();
     else if (state.view === 'logs') renderLogs();
+    else if (state.view === 'users' && isAdminUser() && window.SVUsersAdmin) window.SVUsersAdmin.render();
   }
 
   function renderAll() {
@@ -266,6 +278,7 @@
     $('#navCountProducts').textContent = state.products.length;
     $('#navCountWarehouses').textContent = state.warehouses.length;
     $('#navCountLogs').textContent = state.logs.length;
+    if (window.SVUsersAdmin) $('#navCountUsers').textContent = window.SVUsersAdmin.count();
   }
 
   function warningRows() {
@@ -1670,6 +1683,26 @@
 
   function init() {
     SV.initTopbar();
+    window.SVAdminSwitchView = switchView;
+    if (isAdminUser() && window.SVUsersAdmin) window.SVUsersAdmin.init();
+    // 后台拉取最新个人资料：若角色或姓名在服务端被调整，前端菜单与身份展示即时对齐
+    api.getMe({ skipAuthRedirect: false }).then(function (u) {
+      if (!u || !window.SV || !SV.auth) return;
+      SV.auth.updateUser(u);
+      OPERATOR.id = u.id;
+      $('#operatorIdText').textContent = OPERATOR.id;
+      SV.initTopbar();
+      var usersBtn = document.querySelector('#adminNav [data-view="users"]');
+      if (usersBtn) usersBtn.hidden = u.role !== 'Admin';
+      if (u.role !== 'Admin' && state.view === 'users') switchView('orders');
+    }).catch(function () { /* 401 已由 api.js 处理跳转 */ });
+
+    // 支持 ?view=users 等直达链接（非 Admin 请求 users 会被 switchView 拦截）
+    try {
+      var initView = new URLSearchParams(window.location.search).get('view');
+      if (initView && VIEWS[initView]) switchView(initView);
+    } catch (e) { /* ignore */ }
+
     $('#operatorIdText').textContent = OPERATOR.id;
     loadAlerts();
     SV.Modal.bind($('#orderModal'));

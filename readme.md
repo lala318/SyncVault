@@ -48,6 +48,7 @@ SyncVault/
 ├── backend/                     # 后端项目目录 (ASP.NET Core Web API)
 │   └── SyncVault.Api/
 ├── frontend/                    # 前端项目目录 (原生 Web)
+│   ├── login.html               # 登录页（JWT 认证入口，支持演示账号一键填入）
 │   ├── index.html               # 管理后台（单据中心 / 商品管理 / 仓库管理 / 库存流水）
 │   ├── screen.html              # 仓库作业大屏（实时接收拣货 / 调拨任务）
 │   ├── dashboard.html           # 库存水位与数据可视化看板
@@ -58,11 +59,14 @@ SyncVault/
 │   │   └── dashboard.css        # 监控看板与水位卡片样式
 │   ├── js/
 │   │   ├── config.js            # 全局配置（接口地址、操作员、Mock 模式、超时）
+│   │   ├── auth.js              # 登录会话管理（Token 存取、路由守卫、登录过期跳转）
+│   │   ├── login.js             # 登录页表单逻辑
 │   │   ├── mock.js              # 本地演示后端（模拟 REST 接口 + 实时事件 + 数据持久化）
 │   │   ├── api.js               # 统一封装后端 HTTP 请求（fetch / 超时 / 统一响应解包）
 │   │   ├── signalr-client.js    # 统一封装 SignalR 实时推送（自动重连 + Mock 适配器）
 │   │   ├── common.js            # 公共工具（图标、Toast、Modal、确认框、格式化、数字动画）
 │   │   ├── admin.js             # 管理后台页面逻辑
+│   │   ├── users-admin.js       # 账号管理页签（仅 Admin：账号增改、角色分配、启停、重置密码）
 │   │   ├── screen.js            # 仓库作业大屏页面逻辑
 │   │   └── dashboard.js         # 库存监控看板页面逻辑
 │   ├── assets/
@@ -189,9 +193,26 @@ SyncVault/
 
 ### 3. 初始化数据库（联调真实后端时）
 
-1. 在 SQL Server (SSMS) 中执行 `docs/init.sql`：脚本会自动创建数据库 `SyncVaultDB`、表结构并导入测试数据（可重复执行）。
+1. 在 SQL Server (SSMS) 中执行 `docs/init.sql`：脚本会自动创建数据库 `SyncVaultDB`、表结构（含 `Users` 用户表）并导入测试数据与初始账号（可重复执行）。
+   > 后端启动时也会自动兜底检查并创建 `Users` 表及初始账号，无需手动重复执行。
 
-### 4. 启动后端服务
+### 4. 登录与账号说明
+
+系统已接入 **JWT 登录认证**：所有业务 REST 接口与 SignalR Hub 均需登录后携带 Token 访问。未登录访问任意页面会自动跳转到 `frontend/login.html`，登录成功后回跳原页面。
+
+| 演示账号 | 密码 | 姓名 | 角色 | 权限说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `admin` | `123456` | 潘子衡 | 仓储主管（`Admin`） | 全部权限（含仓库新建 / 修改 / 删除、**账号管理**） |
+| `lina` | `123456` | 李娜 | 调度专员（`Operator`） | 单据与商品管理、大屏作业；不可增删改仓库、不可访问账号管理（403） |
+| `screen` | `123456` | 王强 | 仓库作业员（`Screen`） | 查看数据与大屏处理单据；不可增删改仓库与商品、不可访问账号管理（403） |
+
+* 登录状态默认保存在 `localStorage`（取消勾选「记住我」则仅存 `sessionStorage`），可在右上角用户下拉菜单点击「退出登录」。
+* **账号管理（仅 Admin）**：`admin` 登录后可在管理后台左侧导航点击「账号管理」（或右上角头像菜单 →「账号管理」，也可访问 `index.html?view=users`），支持新建账号、分配角色（Admin / Operator / Screen）、编辑姓名、启用/停用、重置他人密码；所有角色均可在右上角头像菜单点击「修改密码」（需验证原密码）。
+* **权限严明（服务端强制）**：所有 `/api/users` 管理端点要求 `[Authorize(Roles = "Admin")]`，非管理员调用一律返回 403（前端同时隐藏菜单与入口，支持 `?view=users` 的非 Admin 访问也会被拦回单据中心）。每次请求后端都会查库核对账号启用状态、令牌版本 `TokenVersion` 与最新角色：一旦账号被**停用、降权/调权或重置密码**，旧 Token **立即失效（401）**；本人改密后其它会话也会立即下线。此外禁止管理员修改自己的角色、停用本人或通过重置密码绕过原密码；账号只做停用不做物理删除，保留审计追溯。
+* 后端不可达进入 Mock 演示模式时，同样支持上述三个账号在本地完成演示登录。
+* 也可通过 `login.html?force=1` 强制打开登录页切换账号。
+
+### 5. 启动后端服务
 
 1. 打开 `backend/SyncVault.Api/appsettings.json`，修改数据库连接字符串 `DefaultConnection` 为本地 SQL Server 配置。
 2. 在 `backend/SyncVault.Api` 目录下运行：
@@ -202,7 +223,7 @@ SyncVault/
 
 3. 启动后可访问 `http://localhost:5000/swagger` 查看并调试所有 API 接口（具体端口以控制台输出为准）。
 
-### 5. 前端接入真实后端
+### 6. 前端接入真实后端
 
 1. 打开 `frontend/js/config.js`，确认 `apiBase` 与 `hubUrl` 和后端实际地址一致（默认 `http://localhost:5000`）。
 2. 刷新三个页面即可；`mock: 'auto'` 会自动探测并切换到真实接口，顶部状态胶囊显示实时连接状态。

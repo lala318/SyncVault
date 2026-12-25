@@ -427,6 +427,96 @@ body.sv-modal-open {
   color: var(--sv-text-3);
 }
 
+/* 用户下拉菜单与退出登录 */
+.sv-user-menu {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.sv-user-menu .sv-user {
+  cursor: pointer;
+  color: var(--sv-text);
+  font: inherit;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sv-user-menu .sv-user:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--sv-border-strong);
+}
+
+.sv-user-menu .sv-user__caret {
+  width: 14px;
+  height: 14px;
+  color: var(--sv-text-3);
+  margin-left: 2px;
+}
+
+.sv-user-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: 216px;
+  background: var(--sv-surface);
+  border: 1px solid var(--sv-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
+  z-index: 200;
+  overflow: hidden;
+  animation: sv-drop-in 0.16s ease;
+}
+
+@keyframes sv-drop-in {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: none; }
+}
+
+.sv-user-dropdown__head {
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--sv-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sv-user-dropdown__head strong {
+  font-size: 13.5px;
+  color: var(--sv-text);
+}
+
+.sv-user-dropdown__head small {
+  font-size: 11.5px;
+  color: var(--sv-text-3);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.sv-user-dropdown__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  border: 0;
+  background: transparent;
+  color: #f87171;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.sv-user-dropdown__item:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.sv-user-dropdown__item .sv-icon {
+  width: 15px;
+  height: 15px;
+}
+
 /* ----------------------------- 沉浸式状态条（监控看板） ----------------------------- */
 
 .sv-statusbar {
@@ -1665,4 +1755,23 @@ body.page-dash {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ======================= 用户下拉与全局修改密码弹窗 ======================= */
+.sv-user-dropdown__divider {
+  height: 1px;
+  background: var(--sv-border);
+  margin: 5px 8px;
+}
+#svPasswordModal .sv-modal__body form { display: flex; flex-direction: column; gap: 14px; }
+#svPasswordModal .sv-field { display: flex; flex-direction: column; gap: 6px; }
+#svPasswordModal .sv-field label { font-size: 13px; font-weight: 600; color: var(--sv-text-1); }
+#svPasswordModal .sv-field .req { color: var(--sv-danger-text, #ef4444); margin-left: 3px; }
+#svPasswordModal .form-error {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sv-danger-text, #ef4444);
+  background: var(--sv-danger-soft, rgba(239, 68, 68, 0.1));
 }

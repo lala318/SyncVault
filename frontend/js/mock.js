@@ -26,9 +26,36 @@
   }
 
   var OPERATORS = [
-    { id: 1, name: '张伟', role: '仓储主管' },
+    { id: 1, name: '潘子衡', role: '仓储主管' },
     { id: 2, name: '李娜', role: '调度专员' }
   ];
+
+  // Mock 演示模式账号（与后端 docs/init.sql 种子账号一致，密码均为 123456）
+  var MOCK_USERS = [
+    { id: 1, username: 'admin', password: '123456', name: '潘子衡', role: 'Admin', roleLabel: '仓储主管' },
+    { id: 2, username: 'lina', password: '123456', name: '李娜', role: 'Operator', roleLabel: '调度专员' },
+    { id: 3, username: 'screen', password: '123456', name: '王强', role: 'Screen', roleLabel: '仓库作业员' }
+  ];
+
+  function publicUser(u) {
+    var labelMap = { Admin: '仓储主管', Operator: '调度专员', Screen: '仓库作业员' };
+    return {
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      role: u.role,
+      roleLabel: labelMap[u.role] || u.roleLabel || u.role,
+      isActive: u.isActive !== false,
+      createdAt: u.createdAt || null
+    };
+  }
+
+  function mockValidatePwd(pwd, username) {
+    if (!pwd || pwd.length < 6 || pwd.length > 64) fail(400, '密码长度须为 6–64 位');
+    if (/\s/.test(pwd)) fail(400, '密码不能包含空格或换行等空白字符');
+    if (!/\d/.test(pwd)) fail(400, '密码须至少包含一个数字');
+    if (username && pwd.toLowerCase() === String(username).toLowerCase()) fail(400, '密码不能与登录账号相同');
+  }
 
   var TYPE_PREFIX = { Inbound: 'IN', Outbound: 'OUT', Transfer: 'TR' };
   var TYPE_LABEL = { Inbound: '入库', Outbound: '出库', Transfer: '调拨' };
@@ -401,6 +428,154 @@
 
     var db = loadDb();
     var result;
+
+    /* ---------- 登录认证与账号管理（Mock，与后端权限规则一致） ---------- */
+    if (!Array.isArray(db.users) || !db.users.length) {
+      db.users = MOCK_USERS.map(function (u) {
+        return Object.assign({}, u, { isActive: true, tokenVersion: 0, createdAt: new Date().toISOString() });
+      });
+      saveDb(db);
+    }
+
+    function tokenToUser(token) {
+      var m = String(token || '').match(/^mock-token-(\d+)-(\d+)$/);
+      if (!m) return null;
+      var found = null;
+      db.users.forEach(function (u) { if (Number(u.id) === Number(m[1])) found = u; });
+      if (!found || found.isActive === false || Number(found.tokenVersion || 0) !== Number(m[2])) return null;
+      return found;
+    }
+
+    var ctxUser = ctx.token ? tokenToUser(ctx.token) : null;
+    if (ctx.token && !ctxUser) fail(401, '登录凭证已失效或账号已停用，请重新登录');
+
+    function requireLoginUser() {
+      if (ctxUser) return ctxUser;
+      var opId = (window.SV_CONFIG && window.SV_CONFIG.operator && window.SV_CONFIG.operator.id) || 1;
+      for (var i = 0; i < db.users.length; i++) if (Number(db.users[i].id) === Number(opId)) return db.users[i];
+      return db.users[0];
+    }
+
+    function requireMockAdmin() {
+      var me = requireLoginUser();
+      if (me.role !== 'Admin') fail(403, '当前账号角色无权执行此操作');
+      return me;
+    }
+
+    function makeTokenPayload(u) {
+      return {
+        token: 'mock-token-' + u.id + '-' + (u.tokenVersion || 0),
+        tokenType: 'Bearer',
+        expiresAt: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
+        user: publicUser(u)
+      };
+    }
+
+    if (method === 'POST' && path === '/auth/login') {
+      var uname = String(body.username || '').trim();
+      var foundUser = null;
+      for (var ui = 0; ui < db.users.length; ui++) {
+        if (db.users[ui].username.toLowerCase() === uname.toLowerCase()) { foundUser = db.users[ui]; break; }
+      }
+      if (!foundUser || foundUser.password !== String(body.password || '')) {
+        fail(401, '用户名或密码错误');
+      }
+      if (foundUser.isActive === false) fail(403, '账号已被停用，请联系管理员');
+      return makeTokenPayload(foundUser);
+    }
+
+    if (method === 'GET' && path === '/auth/me') {
+      return publicUser(requireLoginUser());
+    }
+
+    if (method === 'PUT' && path === '/auth/password') {
+      var mePwd = requireLoginUser();
+      if (String(body.oldPassword || '') !== mePwd.password) fail(400, '原密码不正确');
+      mockValidatePwd(String(body.newPassword || ''), mePwd.username);
+      if (body.newPassword === mePwd.password) fail(400, '新密码不能与原密码相同');
+      mePwd.password = String(body.newPassword);
+      mePwd.tokenVersion = (mePwd.tokenVersion || 0) + 1;
+      saveDb(db);
+      return makeTokenPayload(mePwd);
+    }
+
+    if (method === 'GET' && path === '/users/directory') {
+      return db.users.map(function (u) { return { id: u.id, name: u.name }; });
+    }
+
+    if (method === 'GET' && path === '/users') {
+      requireMockAdmin();
+      var listU = db.users.map(publicUser);
+      if (query.role) listU = listU.filter(function (u) { return u.role === query.role; });
+      if (query.isActive !== undefined && query.isActive !== '') {
+        var wantActive = String(query.isActive) === 'true' || String(query.isActive) === '1';
+        listU = listU.filter(function (u) { return u.isActive === wantActive; });
+      }
+      if (query.keyword) {
+        var kwU = String(query.keyword).toLowerCase();
+        listU = listU.filter(function (u) { return (u.username + ' ' + u.name).toLowerCase().indexOf(kwU) !== -1; });
+      }
+      return listU;
+    }
+
+    if (method === 'POST' && path === '/users') {
+      requireMockAdmin();
+      var nuName = String(body.username || '').trim();
+      if (!/^[A-Za-z0-9_.-]{3,32}$/.test(nuName)) fail(400, '登录账号须为 3–32 位字母、数字或 . _ - 组合');
+      var dispName = String(body.name || '').trim();
+      if (!dispName || dispName.length > 50) fail(400, '姓名不能为空且长度不能超过 50 个字符');
+      var roleU = String(body.role || 'Operator');
+      if (['Admin', 'Operator', 'Screen'].indexOf(roleU) === -1) fail(400, '角色必须是 Admin、Operator 或 Screen');
+      mockValidatePwd(String(body.password || ''), nuName);
+      if (db.users.some(function (u) { return u.username.toLowerCase() === nuName.toLowerCase(); })) {
+        fail(409, '登录账号已存在：' + nuName);
+      }
+      var newU = {
+        id: db.users.reduce(function (m, u) { return Math.max(m, Number(u.id) || 0); }, 0) + 1,
+        username: nuName, password: String(body.password), name: dispName, role: roleU,
+        isActive: true, tokenVersion: 0, createdAt: new Date().toISOString()
+      };
+      db.users.push(newU);
+      saveDb(db);
+      return publicUser(newU);
+    }
+
+    var userMatch = path.match(/^\/users\/(\d+)(\/password)?$/);
+    if (userMatch) {
+      var adminMe = requireMockAdmin();
+      var targetId = Number(userMatch[1]);
+      var targetU = null;
+      db.users.forEach(function (u) { if (Number(u.id) === targetId) targetU = u; });
+      if (!targetU) fail(404, '账号不存在');
+
+      if (userMatch[2] && method === 'PUT') {
+        if (targetId === Number(adminMe.id)) fail(400, '修改本人密码请使用「修改密码」并验证原密码，不能使用重置密码');
+        mockValidatePwd(String(body.newPassword || ''), targetU.username);
+        targetU.password = String(body.newPassword);
+        targetU.tokenVersion = (targetU.tokenVersion || 0) + 1;
+        saveDb(db);
+        return { id: targetId, message: '密码已重置' };
+      }
+
+      if (!userMatch[2] && method === 'PUT') {
+        var uName2 = String(body.name || '').trim();
+        var role2 = String(body.role || '');
+        var active2 = body.isActive !== undefined && body.isActive !== null ? !!body.isActive : targetU.isActive !== false;
+        if (!uName2 || uName2.length > 50) fail(400, '姓名不能为空且长度不能超过 50 个字符');
+        if (['Admin', 'Operator', 'Screen'].indexOf(role2) === -1) fail(400, '非法角色');
+        if (targetId === Number(adminMe.id)) {
+          if (role2 !== targetU.role) fail(403, '不能修改自己的角色权限，请由其他管理员操作');
+          if (active2 !== (targetU.isActive !== false)) fail(403, '不能停用自己的账号');
+        }
+        var permChg = role2 !== targetU.role || active2 !== (targetU.isActive !== false);
+        targetU.name = uName2;
+        targetU.role = role2;
+        targetU.isActive = active2;
+        if (permChg) targetU.tokenVersion = (targetU.tokenVersion || 0) + 1;
+        saveDb(db);
+        return publicUser(targetU);
+      }
+    }
 
     /* ---------- 仓库 ---------- */
     if (method === 'GET' && path === '/warehouses') {
@@ -780,6 +955,7 @@
     reset: reset,
     STORAGE_KEY: STORAGE_KEY,
     OPERATORS: OPERATORS,
+    MOCK_USERS: MOCK_USERS.map(publicUser),
     TYPE_LABEL: TYPE_LABEL
   };
 })();

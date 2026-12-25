@@ -6,8 +6,8 @@
   <title>管理后台 · SyncVault</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
-  <link rel="stylesheet" href="css/common.css?v=3">
-  <link rel="stylesheet" href="css/admin.css">
+  <link rel="stylesheet" href="css/common.css?v=5">
+  <link rel="stylesheet" href="css/admin.css?v=5">
 </head>
 <body class="page-admin">
 
@@ -46,12 +46,24 @@
         <span class="sv-status-pill" data-realtime-status data-state="connecting" title="实时推送通道状态">
           <i class="dot"></i><span class="txt">连接中…</span>
         </span>
-        <div class="sv-user" title="当前操作员">
-          <span class="sv-user__avatar" data-operator-avatar>张</span>
-          <span class="sv-user__meta">
-            <strong data-operator-name>张伟</strong>
-            <small data-operator-role>仓储主管</small>
-          </span>
+        <div class="sv-user-menu" data-user-menu>
+          <button type="button" class="sv-user" data-user-menu-btn aria-haspopup="true" aria-expanded="false" title="点击展开账号菜单">
+            <span class="sv-user__avatar" data-operator-avatar>张</span>
+            <span class="sv-user__meta">
+              <strong data-operator-name>潘子衡</strong>
+              <small data-operator-role>仓储主管</small>
+            </span>
+          </button>
+          <div class="sv-user-dropdown" data-user-dropdown hidden>
+            <div class="sv-user-dropdown__head">
+              <strong data-operator-name>潘子衡</strong>
+              <small data-operator-username>@admin</small>
+            </div>
+            <button type="button" class="sv-user-dropdown__item" data-action="goto-users" data-admin-only hidden><i data-icon="shield"></i>账号管理</button>
+            <button type="button" class="sv-user-dropdown__item" data-action="change-password"><i data-icon="key"></i>修改密码</button>
+            <div class="sv-user-dropdown__divider"></div>
+            <button type="button" class="sv-user-dropdown__item" data-action="logout"><i data-icon="logout"></i>退出登录</button>
+          </div>
         </div>
       </div>
     </div>
@@ -72,6 +84,9 @@
         </button>
         <button type="button" class="admin-nav-item" data-view="logs">
           <i data-icon="history"></i>库存流水<span class="count" id="navCountLogs">0</span>
+        </button>
+        <button type="button" class="admin-nav-item" data-view="users" data-admin-only hidden>
+          <i data-icon="shield"></i>账号管理<span class="count" id="navCountUsers">0</span>
         </button>
       </nav>
       <div class="admin-side__card">
@@ -198,6 +213,57 @@
           <div id="logsPager"></div>
         </div>
       </section>
+
+      <!-- ============ 账号管理（仅 Admin 可见与访问） ============ -->
+      <section class="view-panel" data-view-panel="users" hidden>
+        <div class="role-matrix">
+          <div class="role-card role-card--admin">
+            <div class="role-card__head"><span class="sv-badge tone-violet">Admin</span><strong>仓储主管</strong></div>
+            <p>全部业务权限 + 仓库增删改 + <b>账号管理</b>（新建账号、分配角色、启停账号、重置他人密码）</p>
+          </div>
+          <div class="role-card role-card--operator">
+            <div class="role-card__head"><span class="sv-badge tone-info">Operator</span><strong>调度专员</strong></div>
+            <p>单据创建与流转、商品新增与修改、库存与流水查询；<b>不可</b>增删改仓库、<b>不可</b>访问账号管理</p>
+          </div>
+          <div class="role-card role-card--screen">
+            <div class="role-card__head"><span class="sv-badge tone-success">Screen</span><strong>仓库作业员</strong></div>
+            <p>作业大屏与库存/单据查看、大屏作业；<b>不可</b>增删改仓库与商品、<b>不可</b>访问账号管理</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__toolbar">
+            <div class="search-box">
+              <i data-icon="search"></i>
+              <input type="search" class="sv-input" id="userSearch" placeholder="搜索登录账号或姓名…" autocomplete="off">
+            </div>
+            <select class="sv-select" id="userRoleFilter" aria-label="按角色筛选" style="width: 160px;">
+              <option value="">全部角色</option>
+              <option value="Admin">仓储主管（Admin）</option>
+              <option value="Operator">调度专员（Operator）</option>
+              <option value="Screen">仓库作业员（Screen）</option>
+            </select>
+            <select class="sv-select" id="userStatusFilter" aria-label="按状态筛选" style="width: 132px;">
+              <option value="">全部状态</option>
+              <option value="1">仅已启用</option>
+              <option value="0">仅已停用</option>
+            </select>
+            <span class="toolbar-meta" id="userCountText"></span>
+            <div class="spacer"></div>
+            <button type="button" class="sv-btn" id="btnRefreshUsers"><i data-icon="refresh"></i>刷新</button>
+            <button type="button" class="sv-btn is-primary" id="btnCreateUser"><i data-icon="plus"></i>新建账号</button>
+          </div>
+          <div id="usersTableWrap"></div>
+        </div>
+
+        <div class="panel perm-note-panel">
+          <i data-icon="shield"></i>
+          <div>
+            <strong>严格权限与安全规则（服务端实时强制生效）</strong>
+            <p>① 所有账号管理接口仅 Admin 可调，其它角色一律返回 403；② 角色调整、账号停用后，该账号已签发的旧 Token <b>立即失效</b>（401），重新登录才按新角色放行；③ 重置他人密码或本人修改密码后，该账号其它登录会话立即下线；④ 不能修改自己的角色、不能停用本人、不能绕过原密码重置本人密码；⑤ 账号不做物理删除，以「停用」保留单据与流水审计追溯。</p>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -266,7 +332,7 @@
           </div>
 
           <div class="operator-line">
-            <i data-icon="user"></i>制单人：<b data-operator-name>张伟</b>（操作员 ID: <span id="operatorIdText">1</span>）
+            <i data-icon="user"></i>制单人：<b data-operator-name>潘子衡</b>（操作员 ID: <span id="operatorIdText">1</span>）
           </div>
           <div class="form-error" id="orderFormError" hidden></div>
         </form>
@@ -405,14 +471,106 @@
     </div>
   </div>
 
+  <!-- ======================= 新建 / 编辑账号弹窗 ======================= -->
+  <div class="sv-modal" id="userModal" role="dialog" aria-modal="true" aria-labelledby="userModalTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="userModalTitle">新建账号</div>
+          <div class="sv-modal__sub" id="userModalSub">创建后账号即可登录系统，权限由所选角色严格限定</div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <form id="userForm" novalidate autocomplete="off">
+          <div class="form-grid">
+            <div class="sv-field span-2">
+              <label for="umUsername">登录账号<span class="req">*</span></label>
+              <input class="sv-input" id="umUsername" maxlength="32" placeholder="3–32 位字母、数字或 . _ -" data-autofocus autocomplete="off">
+              <div class="hint">登录账号创建后不可修改。</div>
+            </div>
+            <div class="sv-field span-2">
+              <label for="umName">姓名（显示名称）<span class="req">*</span></label>
+              <input class="sv-input" id="umName" maxlength="50" placeholder="如 张三（将显示在顶栏、单据制单人与流水中）">
+            </div>
+            <div class="sv-field span-2" id="umPasswordField">
+              <label for="umPassword">初始密码<span class="req">*</span></label>
+              <div class="um-pwd-row">
+                <input class="sv-input" id="umPassword" type="text" maxlength="64" placeholder="6–64 位，须包含数字，不能与账号相同" autocomplete="new-password">
+                <button type="button" class="sv-btn is-soft" id="umGenPwd"><i data-icon="refresh"></i>随机生成</button>
+              </div>
+              <div class="hint">请通过安全渠道告知使用人；建议首次登录后在右上角「修改密码」更换。</div>
+            </div>
+            <div class="sv-field span-2">
+              <label for="umRole">分配角色<span class="req">*</span></label>
+              <select class="sv-select" id="umRole">
+                <option value="Operator">Operator · 调度专员（单据与商品管理，不可管仓库/账号）</option>
+                <option value="Admin">Admin · 仓储主管（全部权限，含仓库与账号管理）</option>
+                <option value="Screen">Screen · 仓库作业员（大屏与查询为主，写权限受限）</option>
+              </select>
+            </div>
+            <div class="sv-field span-2" id="umStatusField" hidden>
+              <label for="umIsActive">账号状态</label>
+              <select class="sv-select" id="umIsActive">
+                <option value="1">启用（允许登录和访问接口）</option>
+                <option value="0">停用（立即踢下线并禁止登录）</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-error" id="umFormError" hidden></div>
+        </form>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>取消</button>
+        <button type="button" class="sv-btn is-primary" id="umSubmitBtn"><i data-icon="check"></i>保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 重置密码弹窗（仅 Admin 重置他人） ======================= -->
+  <div class="sv-modal" id="resetPwdModal" role="dialog" aria-modal="true" aria-labelledby="resetPwdTitle">
+    <div class="sv-modal__backdrop" data-modal-close></div>
+    <div class="sv-modal__panel is-sm">
+      <div class="sv-modal__head">
+        <div>
+          <div class="sv-modal__title" id="resetPwdTitle">重置密码</div>
+          <div class="sv-modal__sub" id="rpTargetSub"></div>
+        </div>
+        <button type="button" class="sv-modal__close" data-modal-close aria-label="关闭"><i data-icon="x"></i></button>
+      </div>
+      <div class="sv-modal__body">
+        <form id="rpForm" novalidate autocomplete="off">
+          <div class="form-grid">
+            <div class="sv-field span-2">
+              <label for="rpNewPwd">新密码<span class="req">*</span></label>
+              <div class="um-pwd-row">
+                <input class="sv-input" id="rpNewPwd" type="text" maxlength="64" placeholder="6–64 位，须包含数字" autocomplete="off" data-autofocus>
+                <button type="button" class="sv-btn is-soft" id="rpGenPwd"><i data-icon="refresh"></i>随机</button>
+              </div>
+            </div>
+          </div>
+          <div class="hint" style="margin-top:10px;">重置后该账号所有已登录会话将<b>立即下线</b>，须使用新密码重新登录。</div>
+          <div class="form-error" id="rpFormError" hidden></div>
+        </form>
+      </div>
+      <div class="sv-modal__foot">
+        <button type="button" class="sv-btn" data-modal-close>取消</button>
+        <button type="button" class="sv-btn is-danger" id="rpSubmitBtn"><i data-icon="key"></i>确认重置</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ======================= 脚本 ======================= -->
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="js/config.js"></script>
-  <script src="js/mock.js?v=3"></script>
-  <script src="js/api.js?v=3"></script>
+  <script src="js/auth.js?v=5"></script>
+  <script src="js/mock.js?v=5"></script>
+  <script src="js/api.js?v=5"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
-  <script src="js/signalr-client.js?v=3"></script>
-  <script src="js/common.js?v=3"></script>
-  <script src="js/admin.js?v=3"></script>
+  <script src="js/signalr-client.js?v=5"></script>
+  <script src="js/common.js?v=5"></script>
+  <script src="js/admin.js?v=5"></script>
+  <script src="js/users-admin.js?v=1"></script>
 </body>
 </html>

@@ -96,6 +96,42 @@ CREATE INDEX IX_InventoryLogs_Wh_Prod_Time ON dbo.InventoryLogs (WarehouseId, Pr
 CREATE INDEX IX_InventoryLogs_OrderId ON dbo.InventoryLogs (OrderId);
 GO
 
+/* 登录用户表：密码以 PBKDF2-SHA256 (100000 次迭代) 哈希存储，格式 iterations.salt.hash
+   初始账号（密码均为 123456）：
+     admin  → 潘子衡（Admin 仓储主管，拥有全部权限）
+     lina   → 李娜（Operator 调度专员，可管理单据与商品，不可增删改仓库）
+     screen → 王强（Screen 仓库作业员，可查看与处理单据、大屏作业） */
+IF OBJECT_ID(N'dbo.Users') IS NULL
+CREATE TABLE dbo.Users (
+    Id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Users PRIMARY KEY,
+    Username     NVARCHAR(50)  NOT NULL,
+    PasswordHash NVARCHAR(200) NOT NULL,
+    Name         NVARCHAR(50)  NOT NULL,
+    Role         NVARCHAR(20)  NOT NULL CONSTRAINT DF_Users_Role DEFAULT 'Operator',
+    IsActive     BIT           NOT NULL CONSTRAINT DF_Users_IsActive DEFAULT 1,
+    TokenVersion INT           NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT 0,
+    CreatedAt    DATETIME2     NOT NULL CONSTRAINT DF_Users_CreatedAt DEFAULT SYSDATETIME(),
+    UpdatedAt    DATETIME2     NULL
+);
+IF COL_LENGTH('dbo.Users', 'TokenVersion') IS NULL
+    ALTER TABLE dbo.Users ADD TokenVersion INT NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT 0;
+IF COL_LENGTH('dbo.Users', 'UpdatedAt') IS NULL
+    ALTER TABLE dbo.Users ADD UpdatedAt DATETIME2 NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Users_Username' AND object_id = OBJECT_ID(N'dbo.Users'))
+    CREATE UNIQUE INDEX IX_Users_Username ON dbo.Users (Username);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Username = N'admin')
+    INSERT INTO dbo.Users (Username, PasswordHash, Name, Role) VALUES
+        (N'admin', N'100000.WK+mOYo8PoL6+Uhvl0FyVg==.UIJB6LA/PHFpbmAZ7TuEhycUaDZzHDJPbY4MB6HC78s=', N'潘子衡', N'Admin');
+IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Username = N'lina')
+    INSERT INTO dbo.Users (Username, PasswordHash, Name, Role) VALUES
+        (N'lina', N'100000.Gv4KDzlheLWTm+Iex+6how==.KQZQv4FYPNWZFMHnAmYJ/FFDjRKxq4ZOvUP8nhrQHso=', N'李娜', N'Operator');
+IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Username = N'screen')
+    INSERT INTO dbo.Users (Username, PasswordHash, Name, Role) VALUES
+        (N'screen', N'100000.PZA/Y8SP0NYJ5KaAqkj97A==.7PVzpYQs3znjA5iuVJmzdGOXxB13Sju/bbcPUySkxQI=', N'王强', N'Screen');
+GO
+
 /* ───────── 初始测试数据 ───────── */
 IF NOT EXISTS (SELECT 1 FROM dbo.Warehouses)
 BEGIN

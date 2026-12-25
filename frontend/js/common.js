@@ -67,7 +67,12 @@
     activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
-    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>'
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    key: '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>'
   };
 
   function icon(name, cls) {
@@ -430,12 +435,189 @@
 
   /* ----------------------------- 顶栏初始化 ----------------------------- */
 
+  // 校验密码格式（与后端策略一致：6-64 位、无空白、至少含一个数字、不能与账号相同）
+  function validatePasswordRule(pwd, username) {
+    if (!pwd || pwd.length < 6 || pwd.length > 64) return '密码长度须为 6–64 位';
+    if (/\s/.test(pwd)) return '密码不能包含空格或换行等空白字符';
+    if (!/\d/.test(pwd)) return '密码须至少包含一个数字';
+    if (username && pwd.toLowerCase() === String(username).toLowerCase()) return '密码不能与登录账号相同';
+    return '';
+  }
+
+  function openPasswordModal() {
+    var modal = document.getElementById('svPasswordModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.className = 'sv-modal';
+      modal.id = 'svPasswordModal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.innerHTML =
+        '<div class="sv-modal__backdrop" data-modal-close></div>' +
+        '<div class="sv-modal__panel is-sm">' +
+          '<div class="sv-modal__head">' +
+            '<div><div class="sv-modal__title">修改密码</div><div class="sv-modal__sub">修改成功后，其它已登录会话将立即下线</div></div>' +
+            '<button type="button" class="sv-modal__close" data-modal-close aria-label="关闭">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="sv-modal__body">' +
+            '<form id="svPasswordForm" novalidate autocomplete="off">' +
+              '<div class="form-grid">' +
+                '<div class="sv-field span-2"><label for="svOldPwd">原密码<span class="req">*</span></label>' +
+                  '<input type="password" class="sv-input" id="svOldPwd" autocomplete="current-password" placeholder="请输入当前登录密码" data-autofocus></div>' +
+                '<div class="sv-field span-2"><label for="svNewPwd">新密码<span class="req">*</span></label>' +
+                  '<input type="password" class="sv-input" id="svNewPwd" autocomplete="new-password" maxlength="64" placeholder="6–64 位，须包含数字，不能与账号相同"></div>' +
+                '<div class="sv-field span-2"><label for="svConfirmPwd">确认新密码<span class="req">*</span></label>' +
+                  '<input type="password" class="sv-input" id="svConfirmPwd" autocomplete="new-password" maxlength="64" placeholder="再次输入新密码"></div>' +
+              '</div>' +
+              '<div class="form-error" id="svPasswordError" hidden></div>' +
+            '</form>' +
+          '</div>' +
+          '<div class="sv-modal__foot">' +
+            '<button type="button" class="sv-btn" data-modal-close>取消</button>' +
+            '<button type="button" class="sv-btn is-primary" id="svPasswordSubmit">' + icon('check') + '确认修改</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(modal);
+      Modal.bind(modal);
+      var submitBtn = modal.querySelector('#svPasswordSubmit');
+      var form = modal.querySelector('#svPasswordForm');
+      form.addEventListener('submit', function (e) { e.preventDefault(); doSubmit(); });
+      submitBtn.addEventListener('click', doSubmit);
+
+      function showErr(msg) {
+        var box = modal.querySelector('#svPasswordError');
+        box.textContent = msg || '';
+        box.hidden = !msg;
+      }
+      function doSubmit() {
+        if (modal.__busy) return;
+        var oldPwd = modal.querySelector('#svOldPwd').value;
+        var newPwd = modal.querySelector('#svNewPwd').value;
+        var confirmPwd = modal.querySelector('#svConfirmPwd').value;
+        var me = SV.auth && SV.auth.getUser ? SV.auth.getUser() : null;
+        if (!oldPwd) return showErr('请输入原密码');
+        var ruleErr = validatePasswordRule(newPwd, me && me.username);
+        if (ruleErr) return showErr(ruleErr);
+        if (newPwd !== confirmPwd) return showErr('两次输入的新密码不一致');
+        if (newPwd === oldPwd) return showErr('新密码不能与原密码相同');
+        showErr('');
+        modal.__busy = true;
+        submitBtn.disabled = true;
+        submitBtn.textContent = '提交中…';
+        SV.api.changePassword(oldPwd, newPwd).then(function (res) {
+          if (SV.auth && SV.auth.updateSession) SV.auth.updateSession(res);
+          Modal.close(modal);
+          modal.querySelector('#svOldPwd').value = '';
+          modal.querySelector('#svNewPwd').value = '';
+          modal.querySelector('#svConfirmPwd').value = '';
+          initTopbar();
+          toast.success('密码修改成功', '其它设备上的登录已失效，当前会话已自动更新凭证');
+        }).catch(function (err) {
+          showErr((err && err.message) || '密码修改失败，请稍后重试');
+        }).then(function () {
+          modal.__busy = false;
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = icon('check') + '确认修改';
+        });
+      }
+    }
+    modal.querySelector('#svPasswordError').hidden = true;
+    Modal.open(modal);
+  }
+
   function initTopbar() {
     var cfg = window.SV_CONFIG || {};
-    var op = cfg.operator || {};
+    var user = SV.auth && SV.auth.getUser ? SV.auth.getUser() : null;
+    var op = user
+      ? { id: user.id, name: user.name || user.username, role: user.roleLabel || user.role || '' }
+      : (cfg.operator || {});
     $$('[data-operator-name]').forEach(function (el) { el.textContent = op.name || '操作员'; });
     $$('[data-operator-role]').forEach(function (el) { el.textContent = op.role || ''; });
+    $$('[data-operator-username]').forEach(function (el) { el.textContent = user ? ('@' + user.username) : ''; });
     $$('[data-operator-avatar]').forEach(function (el) { el.textContent = String(op.name || '操').slice(0, 1); });
+
+    // 用户菜单下拉（点击头像展开，点击外部或 Esc 关闭）
+    $$('[data-user-menu]').forEach(function (menu) {
+      if (menu.__bound) return;
+      menu.__bound = true;
+      var btn = menu.querySelector('[data-user-menu-btn]');
+      var panel = menu.querySelector('[data-user-dropdown]');
+      if (!btn || !panel) return;
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        panel.hidden = !panel.hidden;
+        btn.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+      });
+      panel.addEventListener('click', function (e) { e.stopPropagation(); });
+    });
+
+    // 退出登录（全局只绑定一次）
+    if (!document.__svLogoutBound) {
+      document.__svLogoutBound = true;
+      document.addEventListener('click', function () {
+        $$('[data-user-dropdown]').forEach(function (p) { p.hidden = true; });
+        $$('[data-user-menu-btn]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          $$('[data-user-dropdown]').forEach(function (p) { p.hidden = true; });
+        }
+      });
+    }
+
+    $$('[data-action="logout"]').forEach(function (btn) {
+      if (btn.__logoutBound) return;
+      btn.__logoutBound = true;
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!SV.auth) return;
+        var go = function () { SV.auth.logout(); };
+        if (typeof SV.confirm === 'function') {
+          SV.confirm({
+            title: '退出登录',
+            subtitle: '退出后需重新登录才能访问系统',
+            icon: 'logout',
+            tone: 'primary',
+            confirmText: '确认退出'
+          }).then(function (ok) { if (ok) go(); });
+        } else {
+          go();
+        }
+      });
+    });
+
+    // 仅 Admin 可见的入口（UI 隐藏只是体验层，服务端接口仍强制校验 Admin 角色）
+    var isAdmin = !!(user && user.role === 'Admin');
+    $$('[data-admin-only]').forEach(function (el) { el.hidden = !isAdmin; });
+
+    $$('[data-action="change-password"]').forEach(function (btn) {
+      if (btn.__pwdBound) return;
+      btn.__pwdBound = true;
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        $$('[data-user-dropdown]').forEach(function (p) { p.hidden = true; });
+        openPasswordModal();
+      });
+    });
+
+    $$('[data-action="goto-users"]').forEach(function (btn) {
+      if (btn.__gotoUsersBound) return;
+      btn.__gotoUsersBound = true;
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        $$('[data-user-dropdown]').forEach(function (p) { p.hidden = true; });
+        var page = (window.location.pathname.split('/').pop() || '');
+        if (page === 'index.html' && typeof window.SVAdminSwitchView === 'function') {
+          window.SVAdminSwitchView('users');
+        } else {
+          var qs = new URLSearchParams(window.location.search);
+          qs.set('view', 'users');
+          window.location.href = 'index.html?' + qs.toString();
+        }
+      });
+    });
 
     var pills = $$('[data-realtime-status]');
     if (pills.length && SV.Realtime && SV.Realtime.onState) {
@@ -465,6 +647,7 @@
   SV.confirm = confirm;
   SV.animateNumber = animateNumber;
   SV.initTopbar = initTopbar;
+  SV.openPasswordModal = openPasswordModal;
 
   // 脚本位于 body 末尾，此时静态图标占位符可直接水合
   hydrateIcons(document);

@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SyncVault.Api.Common;
@@ -9,6 +11,7 @@ using SyncVault.Api.Services;
 namespace SyncVault.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/warehouses")]
 public class WarehousesController(AppDbContext db) : ApiControllerBase
 {
@@ -24,6 +27,7 @@ public class WarehousesController(AppDbContext db) : ApiControllerBase
 
     /// <summary>新建仓库（targetStock 留空表示按安全库存×3 自动计算）</summary>
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create([FromBody] WarehouseRequest req)
     {
         var name = req.Name.Trim();
@@ -39,6 +43,7 @@ public class WarehousesController(AppDbContext db) : ApiControllerBase
 
     /// <summary>修改仓库名称 / 地址 / 目标库存（整体更新）</summary>
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Update(int id, [FromBody] WarehouseRequest req)
     {
         var wh = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == id)
@@ -60,6 +65,7 @@ public class WarehousesController(AppDbContext db) : ApiControllerBase
     /// 其库存记录（全为 0）会随仓库一并删除。
     /// </summary>
     [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(int id)
     {
         var wh = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == id)
@@ -86,6 +92,7 @@ public class WarehousesController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/products")]
 public class ProductsController(AppDbContext db) : ApiControllerBase
 {
@@ -104,6 +111,7 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
 
     /// <summary>新增商品 SKU</summary>
     [HttpPost]
+    [Authorize(Roles = "Admin,Operator")]
     public async Task<IActionResult> Create([FromBody] CreateProductRequest req)
     {
         var sku = req.SkuCode.Trim();
@@ -122,6 +130,7 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
 
     /// <summary>修改商品信息（SKU 编码 / 名称 / 单位 / 安全库存预警线），整体更新</summary>
     [HttpPut("{id:int}")]
+    [Authorize(Roles = "Admin,Operator")]
     public async Task<IActionResult> Update(int id, [FromBody] CreateProductRequest req)
     {
         var product = await db.Products.FirstOrDefaultAsync(p => p.Id == id)
@@ -150,6 +159,7 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/inventories")]
 public class InventoriesController(AppDbContext db) : ApiControllerBase
 {
@@ -180,6 +190,7 @@ public class InventoriesController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/inventory-logs")]
 public class InventoryLogsController(AppDbContext db) : ApiControllerBase
 {
@@ -218,6 +229,7 @@ public class InventoryLogsController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
+[Authorize]
 [Route("api/orders")]
 public class OrdersController(OrderService service) : ApiControllerBase
 {
@@ -227,13 +239,22 @@ public class OrdersController(OrderService service) : ApiControllerBase
         [FromQuery] OrderType? orderType) =>
         Success(await service.QueryAsync(warehouseId, status, orderType));
 
-    /// <summary>创建入库/出库/调拨单（出库/调拨会锁定发货仓库存）</summary>
+    /// <summary>创建入库/出库/调拨单（出库/调拨会锁定发货仓库存）；制单人取当前登录用户</summary>
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateOrderRequest req) =>
-        Success(await service.CreateAsync(req));
+    public async Task<IActionResult> Create([FromBody] CreateOrderRequest req)
+    {
+        req.OperatorId = CurrentUserId();
+        return Success(await service.CreateAsync(req));
+    }
 
-    /// <summary>流转单据状态：Pending→InTransit→Completed，Pending 可 Cancelled</summary>
+    /// <summary>流转单据状态：Pending→InTransit→Completed，Pending 可 Cancelled；操作人取当前登录用户</summary>
     [HttpPatch("{id:int}/status")]
-    public async Task<IActionResult> ChangeStatus(int id, [FromBody] ChangeStatusRequest req) =>
-        Success(await service.ChangeStatusAsync(id, req));
+    public async Task<IActionResult> ChangeStatus(int id, [FromBody] ChangeStatusRequest req)
+    {
+        req.OperatorId = CurrentUserId();
+        return Success(await service.ChangeStatusAsync(id, req));
+    }
+
+    private int CurrentUserId() =>
+        int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
 }

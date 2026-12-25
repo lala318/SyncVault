@@ -1,12 +1,14 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
 namespace SyncVault.Api.Hubs;
 
 /// <summary>
-/// 实时推送 Hub：/hubs/inventory
+/// 实时推送 Hub：/hubs/inventory（需登录，连接时携带 ?access_token= 或 Bearer 请求头）
 /// 客户端 → 服务端：JoinWarehouseGroup / LeaveWarehouseGroup / JoinManagerGroup / LeaveManagerGroup
 /// 服务端 → 客户端：ReceiveNewOrder / ReceiveOrderStatusChanged / ReceiveLowStockAlert
 /// </summary>
+[Authorize]
 public class InventoryHub : Hub
 {
     public const string ManagerGroup = "managers";

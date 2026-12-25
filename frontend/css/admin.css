@@ -1398,3 +1398,49 @@
   background: rgba(255, 255, 255, 0.04);
   border-color: var(--sv-border);
 }
+
+/* ======================= 账号管理（仅 Admin） ======================= */
+.role-matrix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+@media (max-width: 1100px) { .role-matrix { grid-template-columns: 1fr; } }
+.role-card {
+  background: var(--sv-surface);
+  border: 1px solid var(--sv-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.role-card__head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.role-card__head strong { font-size: 14.5px; color: var(--sv-text); }
+.role-card p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--sv-text-2); }
+.role-card--admin { border-top: 3px solid var(--sv-violet, #8b5cf6); }
+.role-card--operator { border-top: 3px solid var(--sv-info, #0ea5e9); }
+.role-card--screen { border-top: 3px solid var(--sv-success, #22c55e); }
+
+.user-cell { display: flex; align-items: center; gap: 10px; }
+.u-avatar {
+  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--sv-primary-soft); color: var(--sv-primary-strong);
+  font-weight: 700; font-size: 13px;
+}
+.u-avatar.is-me { background: var(--sv-primary); color: #fff; }
+.u-name { font-weight: 600; color: var(--sv-text); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.user-cell .sv-sub { white-space: nowrap; }
+.user-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.user-table th:last-child, .user-table td:last-child { min-width: 230px; }
+
+.um-pwd-row { display: flex; align-items: center; gap: 8px; }
+.um-pwd-row .sv-input { flex: 1; min-width: 0; }
+.um-pwd-row .sv-btn { flex-shrink: 0; }
+
+.perm-note-panel {
+  margin-top: 14px; display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px; font-size: 12.5px; line-height: 1.75; color: var(--sv-text-2);
+}
+.perm-note-panel > i, .perm-note-panel svg { flex-shrink: 0; width: 20px; height: 20px; margin-top: 2px; color: var(--sv-primary); }
+.perm-note-panel strong { display: block; color: var(--sv-text); font-size: 13.5px; margin-bottom: 2px; }
+.perm-note-panel p { margin: 0; }

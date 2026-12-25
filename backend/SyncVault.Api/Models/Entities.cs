@@ -105,3 +105,19 @@ public class OrderItem
     public Order Order { get; set; } = null!;
     public Product Product { get; set; } = null!;
 }
+
+/// <summary>登录用户。角色：Admin（仓储主管/管理员）、Operator（调度专员）、Screen（仓库作业员）</summary>
+public class User
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = string.Empty;
+    /// <summary>PBKDF2-SHA256 哈希，格式：iterations.saltBase64.hashBase64</summary>
+    public string PasswordHash { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = "Operator";
+    public bool IsActive { get; set; } = true;
+    /// <summary>令牌版本：停用/角色变更/重置密码时自增，使已签发 JWT 立即失效</summary>
+    public int TokenVersion { get; set; } = 0;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? UpdatedAt { get; set; }
+}

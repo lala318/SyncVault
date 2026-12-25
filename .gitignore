@@ -16,3 +16,6 @@ Thumbs.db
 
 # 敏感配置（如果后面把数据库密码单独放这里）
 appsettings.Development.json
+
+# WorkBuddy 工作区记忆与临时文件
+.workbuddy/

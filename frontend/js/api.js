@@ -91,8 +91,13 @@
     opts = opts || {};
     return ensureMode().then(function (currentMode) {
       if (currentMode === 'mock') {
-        return window.SV.mock.handle(method, path, { query: opts.query || {}, body: opts.body || {} }).catch(function (err) {
-          throw toApiError(err);
+        var mockToken = (!opts.skipAuthHeader && window.SV && SV.auth && SV.auth.getToken) ? SV.auth.getToken() : '';
+        return window.SV.mock.handle(method, path, { query: opts.query || {}, body: opts.body || {}, token: mockToken }).catch(function (err) {
+          var e = toApiError(err);
+          if (e && Number(e.code) === 401 && path !== '/auth/login') {
+            if (!opts.skipAuthRedirect && window.SV && SV.auth) SV.auth.handleUnauthorized();
+          }
+          throw e;
         });
       }
 
@@ -108,8 +113,15 @@
           if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
         });
       }
+      if (path !== '/auth/login' && path !== '/users/directory') {
+        // 后台静默同步用户姓名目录，用于单据/流水显示新建账号的操作人姓名
+        prefetchUserDirectory();
+      }
 
       var headers = { Accept: 'application/json' };
+      if (!opts.skipAuthHeader && window.SV && SV.auth && SV.auth.getToken()) {
+        headers['Authorization'] = 'Bearer ' + SV.auth.getToken();
+      }
       var init = { method: method, headers: headers };
       if (opts.body !== undefined && opts.body !== null) {
         headers['Content-Type'] = 'application/json';
@@ -123,8 +135,16 @@
             if (text) {
               try { payload = JSON.parse(text); } catch (e) { payload = null; }
             }
+            var bizCode = payload && payload.code;
+            if (res.status === 401 || bizCode === 401) {
+              var unauthorizedMsg = (payload && payload.message) || '登录已过期，请重新登录';
+              if (!opts.skipAuthRedirect && path !== '/auth/login' && window.SV && SV.auth) {
+                SV.auth.handleUnauthorized();
+              }
+              throw ApiError(401, unauthorizedMsg);
+            }
             if (!res.ok) {
-              var msg = (payload && (payload.message || payload.title || payload.detail)) || ('请求失败（HTTP ' + res.status + '）');
+              var msg = (payload && (payload.message || payload.title || payload.detail)) || (res.status === 403 ? '当前账号无权执行此操作' : ('请求失败（HTTP ' + res.status + '）'));
               throw ApiError((payload && payload.code) || res.status, msg);
             }
             // 统一响应结构 { code, message, data }
@@ -147,11 +167,27 @@
   }
 
   /* ----------------------------- 后端 DTO → 前端视图模型 ----------------------------- */
-  // 后端只返回 operatorId，前端展示需要名字：匹配当前操作员则显示姓名，否则显示「操作员 #id」
+  // 后端只返回 operatorId，前端展示名字：优先当前登录人、动态姓名目录、内置种子用户
+  var KNOWN_USERS = { 1: '潘子衡', 2: '李娜', 3: '王强' };
+  var directoryMap = {};
+  var directoryPromise = null;
+  function prefetchUserDirectory() {
+    if (directoryPromise) return directoryPromise;
+    if (window.SV && SV.auth && SV.auth.isLoggedIn && !SV.auth.isLoggedIn()) return Promise.resolve(directoryMap);
+    directoryPromise = request('GET', '/users/directory').then(function (list) {
+      (Array.isArray(list) ? list : []).forEach(function (u) { directoryMap[Number(u.id)] = u.name; });
+      return directoryMap;
+    }).catch(function () {
+      directoryPromise = null;
+      return directoryMap;
+    });
+    return directoryPromise;
+  }
   function operatorName(id) {
     var op = cfg.operator || {};
     if (id == null) return '';
-    return Number(id) === Number(op.id) && op.name ? op.name : '操作员 #' + id;
+    if (Number(id) === Number(op.id) && op.name) return op.name;
+    return directoryMap[Number(id)] || KNOWN_USERS[Number(id)] || ('操作员 #' + id);
   }
 
   function signed(n) {
@@ -198,6 +234,41 @@
     ensureMode: ensureMode,
     getMode: function () { return mode; },
     ApiError: ApiError,
+
+    /* 登录认证 */
+    login: function (username, password) {
+      return request('POST', '/auth/login', {
+        body: { username: username, password: password },
+        skipAuthHeader: true,
+        skipAuthRedirect: true
+      });
+    },
+    getMe: function (opts) {
+      opts = opts || {};
+      return request('GET', '/auth/me', { skipAuthRedirect: opts.skipAuthRedirect !== false });
+    },
+
+    /* 本人改密 / 账号管理（账号管理仅 Admin 可用，非 Admin 后端一律 403） */
+    changePassword: function (oldPassword, newPassword) {
+      return request('PUT', '/auth/password', { body: { oldPassword: oldPassword, newPassword: newPassword } });
+    },
+    getUsers: function (params) {
+      return request('GET', '/users', { query: params || {} });
+    },
+    createUser: function (payload) {
+      return request('POST', '/users', { body: payload });
+    },
+    updateUser: function (userId, payload) {
+      return request('PUT', '/users/' + encodeURIComponent(userId), { body: payload });
+    },
+    resetUserPassword: function (userId, newPassword) {
+      return request('PUT', '/users/' + encodeURIComponent(userId) + '/password', { body: { newPassword: newPassword } });
+    },
+    getUserDirectory: prefetchUserDirectory,
+    refreshUserDirectory: function () {
+      directoryPromise = null;
+      return prefetchUserDirectory();
+    },
 
     /* 仓库 */
     getWarehouses: function () {

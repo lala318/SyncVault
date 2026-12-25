@@ -6,7 +6,7 @@
   <title>库存监控看板 · SyncVault</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f6bff'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
-  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/common.css?v=5">
   <link rel="stylesheet" href="css/dashboard.css">
 </head>
 <body class="page-dash">
@@ -30,12 +30,24 @@
       <span class="sv-status-pill" data-realtime-status data-state="connecting" title="实时推送通道状态">
         <i class="dot"></i><span class="txt">连接中…</span>
       </span>
-      <div class="sv-user" title="当前操作员">
-        <span class="sv-user__avatar" data-operator-avatar>张</span>
-        <span class="sv-user__meta">
-          <strong data-operator-name>张伟</strong>
-          <small data-operator-role>仓储主管</small>
-        </span>
+      <div class="sv-user-menu" data-user-menu>
+        <button type="button" class="sv-user" data-user-menu-btn aria-haspopup="true" aria-expanded="false" title="点击展开账号菜单">
+          <span class="sv-user__avatar" data-operator-avatar>张</span>
+          <span class="sv-user__meta">
+            <strong data-operator-name>潘子衡</strong>
+            <small data-operator-role>仓储主管</small>
+          </span>
+        </button>
+        <div class="sv-user-dropdown" data-user-dropdown hidden>
+          <div class="sv-user-dropdown__head">
+            <strong data-operator-name>潘子衡</strong>
+            <small data-operator-username>@admin</small>
+          </div>
+          <button type="button" class="sv-user-dropdown__item" data-action="goto-users" data-admin-only hidden><i data-icon="shield"></i>账号管理</button>
+          <button type="button" class="sv-user-dropdown__item" data-action="change-password"><i data-icon="key"></i>修改密码</button>
+          <div class="sv-user-dropdown__divider"></div>
+          <button type="button" class="sv-user-dropdown__item" data-action="logout"><i data-icon="logout"></i>退出登录</button>
+        </div>
       </div>
     </div>
   </header>
@@ -155,11 +167,12 @@
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="vendor/echarts/echarts.min.js"></script>
   <script src="js/config.js"></script>
-  <script src="js/mock.js?v=2"></script>
-  <script src="js/api.js?v=2"></script>
+  <script src="js/auth.js?v=5"></script>
+  <script src="js/mock.js?v=5"></script>
+  <script src="js/api.js?v=5"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
-  <script src="js/signalr-client.js?v=2"></script>
-  <script src="js/common.js?v=2"></script>
-  <script src="js/dashboard.js?v=2"></script>
+  <script src="js/signalr-client.js?v=5"></script>
+  <script src="js/common.js?v=5"></script>
+  <script src="js/dashboard.js?v=5"></script>
 </body>
 </html>

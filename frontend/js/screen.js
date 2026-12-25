@@ -17,7 +17,7 @@
   var $$ = SV.$$;
 
   var cfg = window.SV_CONFIG || {};
-  var OPERATOR = cfg.operator || { id: 1, name: '张伟' };
+  var OPERATOR = cfg.operator || { id: 1, name: '潘子衡' };
 
   var WH_KEY = 'syncvault_screen_wh';
   var SOUND_KEY = 'syncvault_screen_sound';

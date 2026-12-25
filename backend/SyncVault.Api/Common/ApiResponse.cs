@@ -25,6 +25,8 @@ public class BusinessException(int code, string message) : Exception(message)
     public int Code { get; } = code;
 
     public static BusinessException BadRequest(string message) => new(400, message);
+    public static BusinessException Unauthorized(string message) => new(401, message);
+    public static BusinessException Forbidden(string message) => new(403, message);
     public static BusinessException NotFound(string message) => new(404, message);
     public static BusinessException Conflict(string message) => new(409, message);
 }

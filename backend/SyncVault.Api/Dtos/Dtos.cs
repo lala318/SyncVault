@@ -150,3 +150,64 @@ public class LowStockAlertDto
     public int ProductId { get; set; }
     public string SkuCode { get; set; } = string.Empty;
 }
+
+public class LoginRequest
+{
+    [Required(ErrorMessage = "username 不能为空"), StringLength(50)]
+    public string Username { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "password 不能为空"), StringLength(100, MinimumLength = 1)]
+    public string Password { get; set; } = string.Empty;
+}
+
+public class UserDto
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    /// <summary>角色中文显示名，如 仓储主管 / 调度专员 / 仓库作业员</summary>
+    public string RoleLabel { get; set; } = string.Empty;
+    public bool IsActive { get; set; } = true;
+    public DateTime? CreatedAt { get; set; }
+}
+
+public class CreateUserRequest
+{
+    public string Username { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = "Operator";
+}
+
+public class UpdateUserRequest
+{
+    public string Name { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    public bool? IsActive { get; set; }
+}
+
+public class ResetPasswordRequest
+{
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class ChangePasswordRequest
+{
+    public string OldPassword { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+}
+
+public class UserDirectoryItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public class LoginResponse
+{
+    public string Token { get; set; } = string.Empty;
+    public string TokenType { get; set; } = "Bearer";
+    public DateTime ExpiresAt { get; set; }
+    public UserDto User { get; set; } = new();
+}

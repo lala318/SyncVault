@@ -10,7 +10,7 @@ window.SV_CONFIG = {
   hubUrl: 'http://localhost:5000/hubs/inventory',
 
   // 当前操作员（POST /orders、PATCH /orders/{id}/status 需要 operatorId）
-  operator: { id: 1, name: '张伟', role: '仓储主管' },
+  operator: { id: 1, name: '潘子衡', role: '仓储主管' },
 
   // 数据模式：
   //   'auto'   自动探测：后端在线走真实接口；探测不到时自动切换为浏览器本地演示数据（Mock）

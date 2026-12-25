@@ -161,7 +161,11 @@
       return Promise.reject(new Error('SignalR 客户端脚本未加载（vendor/signalr/signalr.min.js）'));
     }
     connection = new window.signalR.HubConnectionBuilder()
-      .withUrl(cfg.hubUrl || 'http://localhost:5000/hubs/inventory')
+      .withUrl(cfg.hubUrl || 'http://localhost:5000/hubs/inventory', {
+        accessTokenFactory: function () {
+          return (window.SV && SV.auth && SV.auth.getToken()) || '';
+        }
+      })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(window.signalR.LogLevel ? window.signalR.LogLevel.Warning : 3)
       .build();
