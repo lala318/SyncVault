@@ -462,6 +462,12 @@
       return me;
     }
 
+    function requireMockRoles(roles, msg) {
+      var me = requireLoginUser();
+      if (roles.indexOf(me.role) === -1) fail(403, msg || '当前账号角色无权执行此操作');
+      return me;
+    }
+
     function makeTokenPayload(u) {
       return {
         token: 'mock-token-' + u.id + '-' + (u.tokenVersion || 0),
@@ -567,6 +573,10 @@
           if (role2 !== targetU.role) fail(403, '不能修改自己的角色权限，请由其他管理员操作');
           if (active2 !== (targetU.isActive !== false)) fail(403, '不能停用自己的账号');
         }
+        if (targetU.role === 'Admin' && targetU.isActive !== false && (role2 !== 'Admin' || !active2)) {
+          var otherAdmins = db.users.filter(function (u) { return u.id !== targetId && u.role === 'Admin' && u.isActive !== false; }).length;
+          if (otherAdmins === 0) fail(409, '系统至少需要保留一名启用状态的仓储主管（Admin）账号');
+        }
         var permChg = role2 !== targetU.role || active2 !== (targetU.isActive !== false);
         targetU.name = uName2;
         targetU.role = role2;
@@ -602,6 +612,7 @@
     }
 
     if (method === 'POST' && path === '/warehouses') {
+      requireMockAdmin();
       var wf = parseWarehouseBody(null);
       var newWh = Object.assign({ id: db.warehouses.reduce(function (m, w) { return Math.max(m, w.id); }, 0) + 1 }, wf);
       db.warehouses.push(newWh);
@@ -614,6 +625,7 @@
 
     var whMatch = path.match(/^\/warehouses\/(\d+)$/);
     if (whMatch && (method === 'PUT' || method === 'DELETE')) {
+      requireMockAdmin();
       var whId = Number(whMatch[1]);
       var whObj = db.warehouses.filter(function (w) { return w.id === whId; })[0];
       if (!whObj) fail(404, '仓库不存在：' + whId);
@@ -647,6 +659,7 @@
     }
 
     if (method === 'POST' && path === '/products') {
+      requireMockRoles(['Admin', 'Operator']);
       var skuCode = String(body.skuCode || '').trim();
       var name = String(body.name || '').trim();
       var unit = String(body.unit || '').trim() || '件';
@@ -677,6 +690,7 @@
 
     var prodMatch = path.match(/^\/products\/(\d+)$/);
     if (method === 'PUT' && prodMatch) {
+      requireMockRoles(['Admin', 'Operator']);
       var pid0 = Number(prodMatch[1]);
       var prod0 = db.products.filter(function (p) { return p.id === pid0; })[0];
       if (!prod0) fail(404, '商品不存在：' + pid0);
@@ -743,6 +757,7 @@
 
     /* ---------- 创建单据 ---------- */
     if (method === 'POST' && path === '/orders') {
+      requireMockRoles(['Admin', 'Operator'], '仓库作业员（Screen）无权创建单据');
       var orderType = String(body.orderType || '');
       if (!TYPE_PREFIX[orderType]) fail(400, '单据类型无效，应为 Inbound / Outbound / Transfer');
 
@@ -839,6 +854,7 @@
       }
 
       if (target === 'Cancelled') {
+        requireMockRoles(['Admin', 'Operator'], '仓库作业员（Screen）无权取消单据');
         // 契约：仅 Pending 可取消（Mock 在创建时不锁库存，故取消无需释放）
         if (found.status !== 'Pending') fail(400, '不允许的状态流转：仅「待处理」的单据可以取消');
         found.status = 'Cancelled';

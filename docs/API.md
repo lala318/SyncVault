@@ -21,12 +21,13 @@
 ### 2. 核心 RESTful 接口清单
 
 > **登录鉴权约定（新增）**：
-> - 除 `POST /api/auth/login` 外，所有 REST 接口均要求请求头携带 `Authorization: Bearer <token>`；未携带或 Token 失效返回 **401**（响应体仍为 `{code, message, data}`）。
+> - 除 `POST /api/auth/login` 与 `GET /api/health` 外，所有 REST 接口均要求请求头携带 `Authorization: Bearer <token>`；未携带或 Token 失效返回 **401**（响应体仍为 `{code, message, data}`）。
 > - SignalR 连接 `/hubs/inventory` 也需认证：浏览器端通过 `?access_token=<token>` 传递（`@microsoft/signalr` 的 `accessTokenFactory` 会自动处理）。
 > - 单据创建（`POST /orders`）与状态流转（`PATCH /orders/{id}/status`）中的 `operatorId` 由后端根据当前登录用户强制写入，前端可不传或原样传登录用户 id。
 
 | 模块 | 请求方式与路径 | 功能说明 | 核心请求参数 / Body 示例 |
 | --- | --- | --- | --- |
+| **健康检查** | `GET /health` | 匿名探活接口（无需 Token，前端用于探测后端是否在线，避免未登录 401） | 无 |
 | **认证** | `POST /auth/login` | 账号密码登录（无需 Token），返回 `{ token, tokenType, expiresAt, user }` | `{"username": "admin", "password": "123456"}` |
 | **认证** | `GET /auth/me` | 根据 Token 获取当前登录用户信息 | 无 |
 | **认证** | `PUT /auth/password` | 本人修改密码（校验原密码），成功后其它会话旧 Token 全部失效，返回当前会话新 Token 与用户信息 | `{"oldPassword": "...", "newPassword": "..."}` |
@@ -45,8 +46,8 @@
 | **库存** | `GET /inventories` | 查询实时库存与水位 | Query: `?warehouseId=1`（返回含 `availableQty`、`lockedQty`、`isWarning`） |
 | **流水** | `GET /inventory-logs` | 查询库存变动流水 | Query: `?warehouseId=1&productId=2` |
 | **单据** | `GET /orders` | 获取单据列表（大屏/后台） | Query: `?warehouseId=1&status=Pending` |
-| **单据** | `POST /orders` | 创建入库/出库/调拨单 | 见下方详细 JSON |
-| **单据** | `PATCH /orders/{id}/status` | 流转单据状态（发货/签收） | `{"targetStatus": "InTransit", "operatorId": 1}` |
+| **单据** | `POST /orders` | **仅 Admin / Operator**：创建入库/出库/调拨单 | 见下方详细 JSON |
+| **单据** | `PATCH /orders/{id}/status` | 流转单据状态（发货/出库/入库/签收；`Cancelled` **仅 Admin / Operator**） | `{"targetStatus": "InTransit", "operatorId": 1}` |
 
 **核心接口 `POST /api/orders` 请求示例：**
 
@@ -125,7 +126,7 @@
   * 初始账号（密码均为 `123456`）：
     * `admin`：潘子衡，`role = Admin`（`roleLabel = 仓储主管`）——全部权限，含仓库增删改与**账号管理**（`/api/users` 全部管理端点仅限 Admin）。
     * `lina`：李娜，`role = Operator`（`roleLabel = 调度专员`）——可建单、流转单据、增改商品；不可增删改仓库、不可访问账号管理（403）。
-    * `screen`：王强，`role = Screen`（`roleLabel = 仓库作业员`）——可查看数据与在大屏处理单据；不可增删改仓库或商品、不可访问账号管理（403）。
+    * `screen`：王强，`role = Screen`（`roleLabel = 仓库作业员`）——可查看数据与在大屏流转单据（发货/出库/入库/签收）；不可建单、不可取消单据、不可增删改仓库或商品、不可访问账号管理（403）。
   * **严格权限即时生效机制**：
     * `Users` 表含 `TokenVersion` 列，JWT 携带 `tv` 声明；认证处理器每次请求查库核对 `IsActive` 与 `TokenVersion`，并以数据库最新 `Role` / `Name` 构建身份。
     * 因此「停用账号」「调整角色」「管理员重置密码」「本人修改密码」后，旧 Token **立即返回 401**，无需等待 JWT 自然过期。

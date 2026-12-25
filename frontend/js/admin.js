@@ -38,6 +38,36 @@
     return !!(u && u.role === 'Admin');
   }
 
+  function currentRole() {
+    if (window.SV && SV.auth && SV.auth.getRole) return SV.auth.getRole();
+    var u = window.SV && SV.auth && SV.auth.getUser ? SV.auth.getUser() : null;
+    return (u && u.role) || '';
+  }
+
+  function canManageProducts() {
+    var r = currentRole();
+    return r === 'Admin' || r === 'Operator';
+  }
+
+  function canManageOrders() {
+    var r = currentRole();
+    return r === 'Admin' || r === 'Operator';
+  }
+
+  function applyRoleVisibility() {
+    var admin = isAdminUser();
+    var ops = canManageProducts();
+    var newOrderBtn = $('#btnNewOrder');
+    if (newOrderBtn) newOrderBtn.hidden = !ops;
+    var newProdBtn = $('#btnNewProduct');
+    if (newProdBtn) newProdBtn.hidden = !ops;
+    var newWhBtn = $('#btnNewWarehouse');
+    if (newWhBtn) newWhBtn.hidden = !admin;
+    var usersBtn = document.querySelector('#adminNav [data-view="users"]');
+    if (usersBtn) usersBtn.hidden = !admin;
+    $$('[data-admin-only]').forEach(function (el) { el.hidden = !admin; });
+  }
+
   var state = {
     view: 'orders',
     loaded: false,
@@ -329,7 +359,9 @@
       } else {
         primaryBtn = '<button type="button" class="sv-btn is-primary is-sm" data-action="ship" data-id="' + order.id + '">' + icon('truck') + '确认发货</button>';
       }
-      var cancelBtn = '<button type="button" class="sv-btn is-ghost is-sm" data-action="cancel" data-id="' + order.id + '" title="取消单据">' + icon('x') + '取消</button>';
+      var cancelBtn = canManageOrders()
+        ? '<button type="button" class="sv-btn is-ghost is-sm" data-action="cancel" data-id="' + order.id + '" title="取消单据">' + icon('x') + '取消</button>'
+        : '';
       return '<div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' + primaryBtn + cancelBtn + '</div>';
     }
     if (order.status === 'InTransit') {
@@ -608,7 +640,9 @@
           (warnCount ? '<span class="stock-chip is-warn">' + icon('alert') + ' ' + warnCount + ' 仓预警</span>' : '') +
         '</div></td>' +
         '<td class="is-right"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' +
-          '<button type="button" class="sv-btn is-soft is-sm" data-action="edit-product" data-id="' + p.id + '">' + icon('edit') + '编辑</button>' +
+          (canManageProducts()
+            ? '<button type="button" class="sv-btn is-soft is-sm" data-action="edit-product" data-id="' + p.id + '">' + icon('edit') + '编辑</button>'
+            : '') +
           '<button type="button" class="sv-btn is-ghost is-sm" data-action="view-logs" data-id="' + p.id + '">' + icon('history') + '查看流水</button>' +
         '</div></td>' +
         '</tr>';
@@ -656,7 +690,9 @@
         '</div></td>' +
         '<td class="is-right"><div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">' +
           '<button type="button" class="sv-btn is-soft is-sm" data-action="view-stock" data-id="' + w.id + '">' + icon('layers') + '查看库存</button>' +
-          '<button type="button" class="sv-btn is-ghost is-sm" data-action="edit-warehouse" data-id="' + w.id + '">' + icon('edit') + '编辑</button>' +
+          (isAdminUser()
+            ? '<button type="button" class="sv-btn is-ghost is-sm" data-action="edit-warehouse" data-id="' + w.id + '">' + icon('edit') + '编辑</button>'
+            : '') +
         '</div></td>' +
         '</tr>';
     });
@@ -1683,6 +1719,7 @@
 
   function init() {
     SV.initTopbar();
+    applyRoleVisibility();
     window.SVAdminSwitchView = switchView;
     if (isAdminUser() && window.SVUsersAdmin) window.SVUsersAdmin.init();
     // 后台拉取最新个人资料：若角色或姓名在服务端被调整，前端菜单与身份展示即时对齐
@@ -1692,9 +1729,10 @@
       OPERATOR.id = u.id;
       $('#operatorIdText').textContent = OPERATOR.id;
       SV.initTopbar();
-      var usersBtn = document.querySelector('#adminNav [data-view="users"]');
-      if (usersBtn) usersBtn.hidden = u.role !== 'Admin';
+      applyRoleVisibility();
+      if (u.role === 'Admin' && window.SVUsersAdmin) window.SVUsersAdmin.init();
       if (u.role !== 'Admin' && state.view === 'users') switchView('orders');
+      else renderCurrentView();
     }).catch(function () { /* 401 已由 api.js 处理跳转 */ });
 
     // 支持 ?view=users 等直达链接（非 Admin 请求 users 会被 switchView 拦截）

@@ -150,6 +150,9 @@ public class JwtTokenService(Microsoft.Extensions.Options.IOptions<JwtSettings> 
 
 public class AuthService(AppDbContext db, JwtTokenService jwt)
 {
+    // 预生成虚拟哈希：账号不存在时也执行一次 PBKDF2 校验，避免通过响应时间枚举账号
+    private static readonly string DummyHash = PasswordHasher.Hash("dummy-timing-guard-0");
+
     public static string RoleLabel(string role) => role switch
     {
         "Admin" => "仓储主管",
@@ -189,7 +192,9 @@ public class AuthService(AppDbContext db, JwtTokenService jwt)
         var username = (req.Username ?? string.Empty).Trim();
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Username == username);
         // 无论用户是否存在都做哈希校验，避免通过响应时间枚举账号
-        var valid = user != null && PasswordHasher.Verify(req.Password, user.PasswordHash);
+        var hashToCheck = user?.PasswordHash ?? DummyHash;
+        var verified = PasswordHasher.Verify(req.Password, hashToCheck);
+        var valid = user != null && verified;
         if (!valid)
             throw BusinessException.Unauthorized("用户名或密码错误");
         if (!user!.IsActive)

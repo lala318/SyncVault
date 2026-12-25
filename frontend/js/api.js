@@ -47,9 +47,9 @@
     );
   }
 
-  // 探测后端是否在线：只要 fetch 成功返回（任意 HTTP 状态码）就视为后端可达
+  // 探测后端是否在线：优先请求匿名健康检查端点，避免未登录时产生 401 报错
   function probeBackend() {
-    return fetchWithTimeout(base + '/warehouses', { method: 'GET', headers: { Accept: 'application/json' } }, cfg.probeTimeout || 1800)
+    return fetchWithTimeout(base + '/health', { method: 'GET', headers: { Accept: 'application/json' } }, cfg.probeTimeout || 1800)
       .then(function () { return true; })
       .catch(function () { return false; });
   }
@@ -230,6 +230,16 @@
     return function (data) { return Array.isArray(data) ? data.map(fn) : data; };
   }
 
+  // 在真实模式下先确保用户姓名目录就绪，避免首次渲染新账号时闪现「操作员 #id」
+  function withDirectory(fn) {
+    return function (data) {
+      if (mode !== 'real' || (window.SV && SV.auth && SV.auth.isLoggedIn && !SV.auth.isLoggedIn())) {
+        return fn(data);
+      }
+      return prefetchUserDirectory().then(function () { return fn(data); });
+    };
+  }
+
   var api = {
     ensureMode: ensureMode,
     getMode: function () { return mode; },
@@ -303,7 +313,7 @@
       params = params || {};
       return request('GET', '/inventory-logs', {
         query: { warehouseId: params.warehouseId, productId: params.productId }
-      }).then(mapList(normalizeLog));
+      }).then(withDirectory(mapList(normalizeLog)));
     },
 
     /* 单据 */
@@ -311,15 +321,15 @@
       params = params || {};
       return request('GET', '/orders', {
         query: { warehouseId: params.warehouseId, status: params.status }
-      }).then(mapList(normalizeOrder));
+      }).then(withDirectory(mapList(normalizeOrder)));
     },
     createOrder: function (payload) {
-      return request('POST', '/orders', { body: payload }).then(normalizeOrder);
+      return request('POST', '/orders', { body: payload }).then(withDirectory(normalizeOrder));
     },
     updateOrderStatus: function (orderId, targetStatus, operatorId) {
       return request('PATCH', '/orders/' + encodeURIComponent(orderId) + '/status', {
         body: { targetStatus: targetStatus, operatorId: operatorId }
-      }).then(normalizeOrder);
+      }).then(withDirectory(normalizeOrder));
     },
     normalizeOrder: normalizeOrder
   };

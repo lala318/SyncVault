@@ -239,18 +239,21 @@ public class OrdersController(OrderService service) : ApiControllerBase
         [FromQuery] OrderType? orderType) =>
         Success(await service.QueryAsync(warehouseId, status, orderType));
 
-    /// <summary>创建入库/出库/调拨单（出库/调拨会锁定发货仓库存）；制单人取当前登录用户</summary>
+    /// <summary>创建入库/出库/调拨单（出库/调拨会锁定发货仓库存）；制单人取当前登录用户，仅 Admin / Operator</summary>
     [HttpPost]
+    [Authorize(Roles = "Admin,Operator")]
     public async Task<IActionResult> Create([FromBody] CreateOrderRequest req)
     {
         req.OperatorId = CurrentUserId();
         return Success(await service.CreateAsync(req));
     }
 
-    /// <summary>流转单据状态：Pending→InTransit→Completed，Pending 可 Cancelled；操作人取当前登录用户</summary>
+    /// <summary>流转单据状态：Pending→InTransit→Completed，Pending 可 Cancelled（取消仅限 Admin / Operator）；操作人取当前登录用户</summary>
     [HttpPatch("{id:int}/status")]
     public async Task<IActionResult> ChangeStatus(int id, [FromBody] ChangeStatusRequest req)
     {
+        if (req.TargetStatus == OrderStatus.Cancelled && !User.IsInRole("Admin") && !User.IsInRole("Operator"))
+            throw BusinessException.Forbidden("仓库作业员（Screen）无权取消单据");
         req.OperatorId = CurrentUserId();
         return Success(await service.ChangeStatusAsync(id, req));
     }

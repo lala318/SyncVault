@@ -157,7 +157,7 @@
             </div>
             <select class="sv-select" id="orderWarehouseFilter" aria-label="按仓库筛选单据" style="width: 172px; height: 36px; font-size: 13.5px;"></select>
             <div class="spacer"></div>
-            <button type="button" class="sv-btn is-primary" id="btnNewOrder"><i data-icon="plus"></i>新建单据</button>
+            <button type="button" class="sv-btn is-primary" id="btnNewOrder" hidden><i data-icon="plus"></i>新建单据</button>
           </div>
           <div id="ordersTableWrap"></div>
           <div id="ordersPager"></div>
@@ -174,7 +174,7 @@
             </div>
             <span class="toolbar-meta" id="productCount"></span>
             <div class="spacer"></div>
-            <button type="button" class="sv-btn is-primary" id="btnNewProduct"><i data-icon="plus"></i>新增商品</button>
+            <button type="button" class="sv-btn is-primary" id="btnNewProduct" hidden><i data-icon="plus"></i>新增商品</button>
           </div>
           <div id="productsTableWrap"></div>
         </div>
@@ -187,7 +187,7 @@
             <div class="toolbar-title"><i data-icon="warehouse"></i>仓库列表 <span class="toolbar-meta" id="warehouseCount"></span></div>
             <div class="spacer"></div>
             <span class="toolbar-meta">点击「查看库存」可查看明细，或调整目标库存</span>
-            <button type="button" class="sv-btn is-primary" id="btnNewWarehouse"><i data-icon="plus"></i>新建仓库</button>
+            <button type="button" class="sv-btn is-primary" id="btnNewWarehouse" data-admin-only hidden><i data-icon="plus"></i>新建仓库</button>
           </div>
           <div id="warehousesTableWrap"></div>
         </div>
@@ -227,7 +227,7 @@
           </div>
           <div class="role-card role-card--screen">
             <div class="role-card__head"><span class="sv-badge tone-success">Screen</span><strong>仓库作业员</strong></div>
-            <p>作业大屏与库存/单据查看、大屏作业；<b>不可</b>增删改仓库与商品、<b>不可</b>访问账号管理</p>
+            <p>作业大屏与库存/单据查看、单据流转（发货/出库/入库/签收）；<b>不可</b>建单或取消单据、<b>不可</b>增删改仓库与商品、<b>不可</b>访问账号管理</p>
           </div>
         </div>
 
@@ -565,12 +565,12 @@
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="js/config.js"></script>
   <script src="js/auth.js?v=5"></script>
-  <script src="js/mock.js?v=5"></script>
-  <script src="js/api.js?v=5"></script>
+  <script src="js/mock.js?v=6"></script>
+  <script src="js/api.js?v=6"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
   <script src="js/signalr-client.js?v=5"></script>
   <script src="js/common.js?v=5"></script>
-  <script src="js/admin.js?v=5"></script>
+  <script src="js/admin.js?v=6"></script>
   <script src="js/users-admin.js?v=1"></script>
 </body>
 </html>

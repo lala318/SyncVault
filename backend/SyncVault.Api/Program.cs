@@ -82,6 +82,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<InventoryHub>("/hubs/inventory");
+app.MapGet("/api/health", () => Results.Ok(ApiResponse.Ok(new { status = "ok" }))).AllowAnonymous();
 app.MapGet("/", () => Results.Redirect("/swagger"));
 
 // 启动时兜底确保 Users 表与初始账号存在（数据库暂时不可达时仅记日志，不影响服务启动）
