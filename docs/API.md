@@ -154,3 +154,264 @@
   * `ReceiveNewOrder`：入库单推给收货仓；出库/调拨单推给发货仓；调拨单发货后再推给收货仓（待签收）。
   * `ReceiveOrderStatusChanged(orderId, newStatus)`：推给该单涉及的所有仓库组，`newStatus` 为字符串。
   * `alertDto` 新增字段：`warehouseId`、`productId`、`skuCode`。
+
+---
+
+## 四、客户购买端（Shop）与跨仓拆单接口契约（二期新增）
+
+> 本节为独立面向客户的购买端（Shop Client）接口契约，所有对现有接口的补充均严格遵循**「只增不改」**原则，不影响现有管理后台、作业大屏与监控看板。
+
+### 1. 认证与权限隔离约定
+
+* **独立客户账号体系**：客户账号存储于独立表 `dbo.Customers`，与后台员工表 `dbo.Users` 完全隔离。
+* **Token 隔离**：
+  * 客户通过 `POST /api/shop/auth/register` 或 `POST /api/shop/auth/login` 获取客户 JWT（含 `role = "Customer"`、`userType = "Customer"` 与 `tv = TokenVersion`）。
+  * **严禁跨端越权**：
+    * 客户 Token 访问任何后台接口（`/api/orders`、`/api/warehouses`、`/api/products` 写操作、`/api/users`、`/api/customer-orders` 等）一律返回 **403**。
+    * 后台员工 Token（`Admin / Operator / Screen`）访问客户专属接口（`/api/shop/auth/me`、`/api/shop/cart/**`、`/api/shop/orders/**`）一律返回 **403**。
+  * **即时失效**：客户修改密码或被停用时 `TokenVersion` 自增，旧 Token 立即返回 **401**。
+  * **前端会话键名建议**：客户端使用 `syncvault_shop_auth_v1`（与后台 `syncvault_auth_v1` 分离，避免同域双开时互相覆盖登录态）。
+* **匿名可访问接口**：`GET /api/shop/categories`、`GET /api/shop/products`、`GET /api/shop/products/{id}`、`POST /api/shop/auth/register`、`POST /api/shop/auth/login`。其余 `/api/shop/**` 接口均需携带客户 `Authorization: Bearer <token>`。
+
+---
+
+### 2. 现有后台接口的向后兼容增量字段
+
+#### 2.1 商品（`Products`）扩展字段
+
+`GET /api/products`、`POST /api/products`、`PUT /api/products/{id}` 新增以下字段（请求中均为可选，响应中始终返回）：
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `price` | `number (decimal)` | `0` | 商品单价（元，非负数，`>= 0`） |
+| `isOnSale` | `boolean` | `true` | 是否上架销售；`false` 时商城不可见且不可加购/下单 |
+| `category` | `string \| null` | `null` | 商品分类（最长 50 字符，如 `紧固件`、`包装耗材`） |
+| `description` | `string \| null` | `null` | 商品简介（最长 500 字符） |
+| `imageUrl` | `string \| null` | `null` | 商品图片 URL（最长 500 字符） |
+
+#### 2.2 后台单据（`Orders`）扩展字段与筛选
+
+* `OrderDto`（`GET /api/orders`、`POST /api/orders`、`PATCH /api/orders/{id}/status` 及 SignalR `ReceiveNewOrder`）新增字段：
+  * `source`：`string`，枚举 `"Admin" | "Customer"`（区分后台自建单与客户商城下单生成的出库单）
+  * `customerOrderId`：`number | null`，来源为 `"Customer"` 时指向关联的客户主订单 ID
+  * `customerOrderNo`：`string | null`，来源为 `"Customer"` 时指向关联的客户主订单号（如 `CO20261228093000123`）
+* `GET /api/orders` 新增可选查询参数：`?source=Admin|Customer`。
+
+---
+
+### 3. 客户购买端 RESTful 接口清单
+
+| 模块 | 请求方式与路径 | 鉴权 | 功能说明 | 核心请求参数 / Body 示例 |
+| --- | --- | --- | --- | --- |
+| **客户认证** | `POST /shop/auth/register` | 匿名 | 客户自助注册，成功后直接返回登录态 `{ token, tokenType, expiresAt, customer }` | `{"username": "buyer01", "password": "abc123", "name": "陈小明", "phone": "13800138000", "defaultAddress": "上海市浦东新区张江路1号"}`（`phone`、`defaultAddress` 可选） |
+| **客户认证** | `POST /shop/auth/login` | 匿名 | 客户登录，返回 `{ token, tokenType, expiresAt, customer }` | `{"username": "buyer01", "password": "abc123"}` |
+| **客户认证** | `GET /shop/auth/me` | 客户 | 获取当前登录客户资料 | 无 |
+| **客户认证** | `PUT /shop/auth/profile` | 客户 | 修改本人姓名、默认手机号、默认收货地址 | `{"name": "陈小明", "phone": "13800138000", "defaultAddress": "上海市..."}` |
+| **客户认证** | `PUT /shop/auth/password` | 客户 | 本人修改密码（校验原密码，旧会话全部失效，返回新 Token 与客户信息） | `{"oldPassword": "...", "newPassword": "..."}` |
+| **商城商品** | `GET /shop/categories` | 匿名 | 获取当前在售商品分类列表（去重字符串数组） | 无 |
+| **商城商品** | `GET /shop/products` | 匿名 | 查询在售商品列表（含全网可售总库存） | Query: `?keyword=&category=&inStockOnly=true&sort=price_asc\|price_desc\|stock_desc\|newest`（均可选） |
+| **商城商品** | `GET /shop/products/{id}` | 匿名 | 获取单个在售商品详情（含各仓可售库存分布；下架或不存在返回 404） | 无 |
+| **购物车** | `GET /shop/cart` | 客户 | 获取当前客户购物车（实时带出最新单价、可售库存与小计） | 无 |
+| **购物车** | `POST /shop/cart/items` | 客户 | 加入购物车（已存在则累加数量，校验上架与全网库存） | `{"productId": 1, "quantity": 5}` |
+| **购物车** | `PUT /shop/cart/items/{productId}` | 客户 | 修改购物车中指定商品数量（`quantity >= 1`，校验库存） | `{"quantity": 10}` |
+| **购物车** | `DELETE /shop/cart/items/{productId}` | 客户 | 从购物车移除指定商品 | 无 |
+| **购物车** | `DELETE /shop/cart` | 客户 | 清空当前客户购物车 | 无 |
+| **客户订单** | `POST /shop/orders` | 客户 | 提交购买订单（自动跨仓拆单、锁库并实时推送后台大屏） | 见下方详细 JSON |
+| **客户订单** | `GET /shop/orders` | 客户 | 获取本人订单列表（含拆单履约进度） | Query: `?status=Pending\|PartialCompleted\|Completed\|Cancelled`（可选） |
+| **客户订单** | `GET /shop/orders/{id}` | 客户 | 获取本人单笔订单详情（非本人订单返回 404） | 无 |
+| **客户订单** | `POST /shop/orders/{id}/cancel` | 客户 | 取消本人订单（仅当全部关联子出库单均为 `Pending` 时可取消） | 无 |
+| **后台管理** | `GET /customer-orders` | 后台员工 | 后台查看全部客户主订单与收货信息 | Query: `?status=&keyword=`（支持按客户单号/客户名/收货人/手机号模糊搜） |
+| **后台管理** | `GET /customer-orders/{id}` | 后台员工 | 后台查看单笔客户主订单详情（含关联子出库单） | 无 |
+
+> **账号与密码规则**：客户注册的 `username` 与 `password` 沿用后台规范——账号 `3–32` 位 `[A-Za-z0-9_.-]`、不区分大小写唯一、创建后不可改；密码 `6–64` 位、不含空白字符、至少含一个数字、不可与账号相同。
+
+---
+
+### 4. 核心数据结构示例
+
+#### 4.1 客户资料 `CustomerDto`
+
+```json
+{
+  "id": 1,
+  "username": "buyer01",
+  "name": "陈小明",
+  "phone": "13800138000",
+  "defaultAddress": "上海市浦东新区张江路1号",
+  "createdAt": "2026-12-28T09:30:00"
+}
+```
+
+#### 4.2 商城商品 `ShopProductDto` & 详情 `ShopProductDetailDto`
+
+```json
+// GET /api/shop/products 列表项（GET /api/shop/products/{id} 额外包含 warehouseStocks）
+{
+  "id": 1,
+  "skuCode": "SKU001",
+  "name": "M6螺丝",
+  "unit": "盒",
+  "price": 18.50,
+  "category": "紧固件",
+  "description": "304不锈钢标准M6螺丝，100颗/盒",
+  "imageUrl": null,
+  "totalAvailableQty": 510,
+  "warehouseStockCount": 3,
+  "inStock": true,
+  "warehouseStocks": [
+    { "warehouseId": 1, "warehouseName": "A仓", "availableQty": 60 },
+    { "warehouseId": 2, "warehouseName": "B仓", "availableQty": 300 },
+    { "warehouseId": 3, "warehouseName": "C仓", "availableQty": 150 }
+  ]
+}
+```
+
+#### 4.3 购物车 `CartDto`
+
+```json
+{
+  "items": [
+    {
+      "productId": 1,
+      "skuCode": "SKU001",
+      "productName": "M6螺丝",
+      "unit": "盒",
+      "imageUrl": null,
+      "unitPrice": 18.50,
+      "quantity": 10,
+      "subtotal": 185.00,
+      "totalAvailableQty": 510,
+      "isOnSale": true,
+      "isAvailable": true
+    }
+  ],
+  "totalQuantity": 10,
+  "totalAmount": 185.00,
+  "hasInvalidItems": false
+}
+```
+
+#### 4.4 提交订单 `POST /api/shop/orders` 请求示例
+
+支持两种下单模式：
+1. **购物车结算**（默认）：`fromCart: true`（可不传 `items`），按当前购物车全部商品下单并在成功后自动清空购物车；
+2. **立即购买**：`fromCart: false` 且传入 `items`，直接按传入明细下单（不清空购物车）。
+
+```json
+{
+  "fromCart": true,
+  "items": [
+    { "productId": 1, "quantity": 350 },
+    { "productId": 3, "quantity": 20 }
+  ],
+  "receiverName": "陈小明",
+  "receiverPhone": "13800138000",
+  "shippingAddress": "上海市浦东新区张江路1号",
+  "remark": "工作日白天配送"
+}
+```
+
+#### 4.5 客户订单 `CustomerOrderDto`
+
+```json
+{
+  "id": 10,
+  "orderNo": "CO20261228093000123",
+  "customerId": 1,
+  "customerName": "陈小明",
+  "status": "PartialCompleted",
+  "totalAmount": 6675.00,
+  "receiverName": "陈小明",
+  "receiverPhone": "13800138000",
+  "shippingAddress": "上海市浦东新区张江路1号",
+  "remark": "工作日白天配送",
+  "canCancel": false,
+  "createdAt": "2026-12-28T09:30:00",
+  "updatedAt": "2026-12-28T09:42:10",
+  "items": [
+    {
+      "productId": 1,
+      "skuCode": "SKU001",
+      "productName": "M6螺丝",
+      "unit": "盒",
+      "unitPrice": 18.50,
+      "quantity": 350,
+      "subtotal": 6475.00
+    }
+  ],
+  "fulfillmentOrders": [
+    {
+      "orderId": 25,
+      "orderNo": "OUT20261228093000123-1",
+      "warehouseId": 2,
+      "warehouseName": "B仓",
+      "status": "Completed",
+      "updatedAt": "2026-12-28T09:42:10",
+      "items": [
+        { "productId": 1, "skuCode": "SKU001", "productName": "M6螺丝", "unit": "盒", "quantity": 300 }
+      ]
+    },
+    {
+      "orderId": 26,
+      "orderNo": "OUT20261228093000123-2",
+      "warehouseId": 3,
+      "warehouseName": "C仓",
+      "status": "Pending",
+      "updatedAt": "2026-12-28T09:30:00",
+      "items": [
+        { "productId": 1, "skuCode": "SKU001", "productName": "M6螺丝", "unit": "盒", "quantity": 50 }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+### 5. 自动跨仓拆单与状态联动规则
+
+1. **拆单分配策略（单事务 + `RowVersion` 乐观锁）**：
+   * 首先校验全部商品存在、处于上架状态（`isOnSale == true`）且每个商品下单量 `<=` 全网总可用库存，否则返回 **400**。
+   * **单仓优先**：若存在单个仓库能同时满足整单全部商品的购买数量，优先选择其中**所涉商品总可用库存最高**（同值取 `WarehouseId` 较小者）的单个仓库，生成 1 张后台 `Outbound` 出库单。
+   * **跨仓拆分**：若无单仓可满足整单，则逐商品按各仓 `AvailableQty` 降序依次分配扣减数量，并按仓库归并明细，为每个被分配到商品的仓库各生成 1 张后台 `Outbound` 出库单（`source = "Customer"`、`customerOrderId = 主单 Id`）。
+   * 库存锁定（`availableQty - qty`、`lockedQty + qty`）、`Lock` 流水、低库存告警（`ReceiveLowStockAlert`）及大屏新单推送（`ReceiveNewOrder`）均与后台手工创建出库单完全一致。
+
+2. **客户主订单状态推导（由全部子出库单实时聚合）**：
+
+   | 子出库单状态组合 | 客户主订单 `status` | `canCancel` |
+   | --- | --- | --- |
+   | 全部为 `Pending` | `Pending`（待处理） | `true` |
+   | 全部为 `Completed` | `Completed`（已完成） | `false` |
+   | 全部为 `Cancelled` | `Cancelled`（已取消） | `false` |
+   | 至少 1 张 `Completed`，且存在 `Pending` 或 `Cancelled` | `PartialCompleted`（部分已出库） | `false` |
+   | 无 `Completed`，同时存在 `Pending` 与 `Cancelled` | `Pending`（待处理） | `false` |
+
+3. **客户取消订单规则**：
+   * 仅当客户主单归属当前登录客户、且**所有关联子出库单均为 `Pending`** 时允许调用 `POST /api/shop/orders/{id}/cancel`；否则返回 **400**。
+   * 取消操作在同一事务中将所有子出库单置为 `Cancelled`、释放锁定库存并写 `Unlock` 流水，同时推送 `ReceiveOrderStatusChanged` 给涉及的仓库大屏组。
+
+---
+
+### 6. 客户端 SignalR 实时推送扩展
+
+* 复用连接地址：`http://localhost:5000/hubs/inventory`（携带客户 `?access_token=<customerToken>`）。
+* **客户端调用后端（进组）**：
+  * `JoinCustomerGroup()`：客户连接成功后调用；服务端从当前客户 JWT 解析 `customerId` 并加入私有组 `customer:{customerId}`（无需且不允许前端传参，防止越权订阅他人订单）。
+  * 客户身份调用 `JoinWarehouseGroup` / `JoinManagerGroup` 将被拒绝；员工身份调用 `JoinCustomerGroup` 同样被拒绝。
+* **后端推送客户端（监听事件）**：
+  * `ReceiveCustomerOrderStatusChanged(payload)`：当后台操作员完成或取消任一关联子出库单（或客户本人取消订单）时，推送给对应 `customer:{customerId}` 组：
+
+```json
+{
+  "customerOrderId": 10,
+  "customerOrderNo": "CO20261228093000123",
+  "status": "PartialCompleted",
+  "canCancel": false,
+  "subOrderId": 25,
+  "subOrderNo": "OUT20261228093000123-1",
+  "subOrderStatus": "Completed",
+  "warehouseId": 2,
+  "warehouseName": "B仓",
+  "updatedAt": "2026-12-28T09:42:10"
+}
+```
