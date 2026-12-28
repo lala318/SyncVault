@@ -186,6 +186,7 @@
   function operatorName(id) {
     var op = cfg.operator || {};
     if (id == null) return '';
+    if (Number(id) === 0) return '客户商城';
     if (Number(id) === Number(op.id) && op.name) return op.name;
     return directoryMap[Number(id)] || KNOWN_USERS[Number(id)] || ('操作员 #' + id);
   }
@@ -198,7 +199,11 @@
   // 单据：补齐 operatorName / completedAt / shippedAt（幂等，Mock 模式下原样返回）
   function normalizeOrder(o) {
     if (!o || typeof o !== 'object') return o;
-    if (o.operatorName === undefined) o.operatorName = operatorName(o.operatorId);
+    if (o.operatorName === undefined) {
+      o.operatorName = o.source === 'Customer'
+        ? ('客户商城' + (o.customerOrderNo ? ' · ' + o.customerOrderNo : ''))
+        : operatorName(o.operatorId);
+    }
     if (o.status === 'Completed' && !o.completedAt) o.completedAt = o.updatedAt;
     if ((o.status === 'InTransit' || (o.status === 'Completed' && o.orderType === 'Transfer')) && !o.shippedAt) {
       o.shippedAt = o.updatedAt;

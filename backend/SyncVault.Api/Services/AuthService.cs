@@ -400,6 +400,45 @@ public class AuthService(AppDbContext db, JwtTokenService jwt)
                 });
             }
         }
+
+        // 兜底写入演示客户账号 buyer01 / 123456（与商城前端一键填入演示账号保持一致）
+        if (!await db.Customers.AnyAsync(c => c.Username == "buyer01"))
+        {
+            db.Customers.Add(new Customer
+            {
+                Username = "buyer01",
+                PasswordHash = PasswordHasher.Hash("123456"),
+                Name = "陈小明",
+                Phone = "13800138000",
+                DefaultAddress = "上海市浦东新区张江路1号",
+                IsActive = true,
+                TokenVersion = 0,
+                CreatedAt = DateTime.Now
+            });
+        }
+
+        // 兼容旧库：若内置 6 个测试商品尚未设置价格与分类（Price=0 且 Category 为空），回填默认商城展示字段
+        var defaultCatalog = new Dictionary<string, (decimal Price, string Category, string Desc)>
+        {
+            ["SKU001"] = (18.50m, "紧固件", "304不锈钢标准M6螺丝，100颗/盒"),
+            ["SKU002"] = (22.00m, "紧固件", "304不锈钢六角M8螺母，100颗/盒"),
+            ["SKU003"] = (12.00m, "紧固件", "通用平垫片组合装，200片/包"),
+            ["SKU004"] = (9.80m, "包装耗材", "高粘性封箱工业胶带，60mm×100m"),
+            ["SKU005"] = (15.00m, "劳保用品", "耐磨防滑丁腈浸胶劳保手套"),
+            ["SKU006"] = (4.50m, "包装耗材", "五层加厚瓦楞物流纸箱 40×30×25cm")
+        };
+        var skus = defaultCatalog.Keys.ToList();
+        var existingSeedProducts = await db.Products
+            .Where(p => skus.Contains(p.SkuCode) && p.Price == 0m && p.Category == null)
+            .ToListAsync();
+        foreach (var p in existingSeedProducts)
+        {
+            var (price, cat, desc) = defaultCatalog[p.SkuCode];
+            p.Price = price;
+            p.Category = cat;
+            if (string.IsNullOrWhiteSpace(p.Description)) p.Description = desc;
+        }
+
         await db.SaveChangesAsync();
     }
 }

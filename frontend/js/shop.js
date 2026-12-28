@@ -1525,7 +1525,7 @@
         confirmDialog('确认取消订单', '取消后系统将释放所有仓库为该订单锁定的库存，且不可恢复。确认取消该订单吗？', '确认取消').then(function (ok) {
           if (!ok) return;
           request('POST', '/shop/orders/' + oid + '/cancel')
-            .then(function () { toast('订单已取消，锁定库存已释放', 'success'); loadOrders(); refreshPendingOrderCount(); })
+            .then(function () { toast('订单已取消，锁定库存已释放', 'success'); loadOrders(); refreshPendingOrderCount(); loadCatalog(); })
             .catch(function (err) { toast(err.message || '取消失败', 'error'); loadOrders(); });
         });
       };
