@@ -65,7 +65,8 @@ CREATE TABLE dbo.Inventories (
     RowVersion   ROWVERSION NOT NULL,
     CONSTRAINT CK_Inventories_NonNegative CHECK (AvailableQty >= 0 AND LockedQty >= 0)
 );
-CREATE UNIQUE INDEX IX_Inventories_Warehouse_Product ON dbo.Inventories (WarehouseId, ProductId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Inventories_Warehouse_Product' AND object_id = OBJECT_ID(N'dbo.Inventories'))
+    CREATE UNIQUE INDEX IX_Inventories_Warehouse_Product ON dbo.Inventories (WarehouseId, ProductId);
 GO
 
 IF OBJECT_ID(N'dbo.Orders') IS NULL
@@ -105,8 +106,10 @@ CREATE TABLE dbo.OrderItems (
     ProductId INT NOT NULL CONSTRAINT FK_OrderItems_Products FOREIGN KEY REFERENCES dbo.Products(Id),
     Quantity  INT NOT NULL CONSTRAINT CK_OrderItems_Qty CHECK (Quantity > 0)
 );
-CREATE INDEX IX_OrderItems_OrderId ON dbo.OrderItems (OrderId);
-CREATE INDEX IX_OrderItems_ProductId ON dbo.OrderItems (ProductId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_OrderItems_OrderId' AND object_id = OBJECT_ID(N'dbo.OrderItems'))
+    CREATE INDEX IX_OrderItems_OrderId ON dbo.OrderItems (OrderId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_OrderItems_ProductId' AND object_id = OBJECT_ID(N'dbo.OrderItems'))
+    CREATE INDEX IX_OrderItems_ProductId ON dbo.OrderItems (ProductId);
 GO
 
 /* 库存流水表：只增不改，每笔库存变动都留痕 */
@@ -124,8 +127,10 @@ CREATE TABLE dbo.InventoryLogs (
     OperatorId     INT NOT NULL,
     CreatedAt      DATETIME2 NOT NULL
 );
-CREATE INDEX IX_InventoryLogs_Wh_Prod_Time ON dbo.InventoryLogs (WarehouseId, ProductId, CreatedAt);
-CREATE INDEX IX_InventoryLogs_OrderId ON dbo.InventoryLogs (OrderId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_InventoryLogs_Wh_Prod_Time' AND object_id = OBJECT_ID(N'dbo.InventoryLogs'))
+    CREATE INDEX IX_InventoryLogs_Wh_Prod_Time ON dbo.InventoryLogs (WarehouseId, ProductId, CreatedAt);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_InventoryLogs_OrderId' AND object_id = OBJECT_ID(N'dbo.InventoryLogs'))
+    CREATE INDEX IX_InventoryLogs_OrderId ON dbo.InventoryLogs (OrderId);
 GO
 
 /* 登录用户表：密码以 PBKDF2-SHA256 (100000 次迭代) 哈希存储，格式 iterations.salt.hash
