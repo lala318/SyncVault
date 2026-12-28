@@ -68,10 +68,35 @@ public class JwtTokenService(Microsoft.Extensions.Options.IOptions<JwtSettings> 
         var payload = Base64UrlEncode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
             sub = user.Id.ToString(),
+            userType = "Staff",
             username = user.Username,
             name = user.Name,
             role = user.Role,
             tv = user.TokenVersion,
+            iss = _cfg.Issuer,
+            aud = _cfg.Audience,
+            iat = now.ToUnixTimeSeconds(),
+            exp = expires.ToUnixTimeSeconds()
+        }, JsonOpts)));
+
+        var signingInput = header + "." + payload;
+        var signature = Sign(signingInput);
+        return (signingInput + "." + signature, expires.LocalDateTime);
+    }
+
+    public (string Token, DateTime ExpiresAt) CreateCustomerToken(Customer customer)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var expires = now.AddHours(Math.Clamp(_cfg.ExpireHours, 1, 720));
+        var header = Base64UrlEncode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" }, JsonOpts)));
+        var payload = Base64UrlEncode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            sub = customer.Id.ToString(),
+            userType = "Customer",
+            username = customer.Username,
+            name = customer.Name,
+            role = "Customer",
+            tv = customer.TokenVersion,
             iss = _cfg.Issuer,
             aud = _cfg.Audience,
             iat = now.ToUnixTimeSeconds(),
@@ -110,12 +135,14 @@ public class JwtTokenService(Microsoft.Extensions.Options.IOptions<JwtSettings> 
 
             var sub = root.GetProperty("sub").GetString() ?? "";
             var tv = root.TryGetProperty("tv", out var tvEl) && tvEl.TryGetInt32(out var tvVal) ? tvVal : -1;
+            var userType = root.TryGetProperty("userType", out var utEl) ? (utEl.GetString() ?? "Staff") : "Staff";
 
             // 注意：角色、姓名、启用状态一律以数据库实时值为准（见 BearerAuthenticationHandler），
             // JWT 内声明只用于身份定位与令牌版本核对，避免旧 Token 残留已撤销的权限。
             var claims = new List<Claim>
             {
                 new(ClaimTypes.NameIdentifier, sub),
+                new("userType", userType),
                 new("tv", tv.ToString())
             };
             var identity = new ClaimsIdentity(claims, "Bearer");
@@ -257,6 +284,99 @@ public class AuthService(AppDbContext db, JwtTokenService jwt)
                 ALTER TABLE dbo.Users ADD TokenVersion INT NOT NULL CONSTRAINT DF_Users_TokenVersion DEFAULT 0;
             IF COL_LENGTH('dbo.Users', 'UpdatedAt') IS NULL
                 ALTER TABLE dbo.Users ADD UpdatedAt DATETIME2 NULL;
+
+            IF OBJECT_ID(N'dbo.Products') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH(N'dbo.Products', N'Price') IS NULL
+                    ALTER TABLE dbo.Products ADD Price DECIMAL(18,2) NOT NULL CONSTRAINT DF_Products_Price DEFAULT 0;
+                IF COL_LENGTH(N'dbo.Products', N'IsOnSale') IS NULL
+                    ALTER TABLE dbo.Products ADD IsOnSale BIT NOT NULL CONSTRAINT DF_Products_IsOnSale DEFAULT 1;
+                IF COL_LENGTH(N'dbo.Products', N'Category') IS NULL
+                    ALTER TABLE dbo.Products ADD Category NVARCHAR(50) NULL;
+                IF COL_LENGTH(N'dbo.Products', N'Description') IS NULL
+                    ALTER TABLE dbo.Products ADD Description NVARCHAR(500) NULL;
+                IF COL_LENGTH(N'dbo.Products', N'ImageUrl') IS NULL
+                    ALTER TABLE dbo.Products ADD ImageUrl NVARCHAR(500) NULL;
+            END
+
+            IF OBJECT_ID(N'dbo.Customers') IS NULL
+            BEGIN
+                CREATE TABLE dbo.Customers (
+                    Id             INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Customers PRIMARY KEY,
+                    Username       NVARCHAR(50)  NOT NULL,
+                    PasswordHash   NVARCHAR(200) NOT NULL,
+                    Name           NVARCHAR(50)  NOT NULL,
+                    Phone          NVARCHAR(30)  NULL,
+                    DefaultAddress NVARCHAR(300) NULL,
+                    IsActive       BIT           NOT NULL CONSTRAINT DF_Customers_IsActive DEFAULT 1,
+                    TokenVersion   INT           NOT NULL CONSTRAINT DF_Customers_TokenVersion DEFAULT 0,
+                    CreatedAt      DATETIME2     NOT NULL CONSTRAINT DF_Customers_CreatedAt DEFAULT SYSDATETIME(),
+                    UpdatedAt      DATETIME2     NULL
+                );
+                CREATE UNIQUE INDEX IX_Customers_Username ON dbo.Customers (Username);
+            END
+
+            IF OBJECT_ID(N'dbo.CartItems') IS NULL AND OBJECT_ID(N'dbo.Products') IS NOT NULL
+            BEGIN
+                CREATE TABLE dbo.CartItems (
+                    Id         INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CartItems PRIMARY KEY,
+                    CustomerId INT       NOT NULL CONSTRAINT FK_CartItems_Customers FOREIGN KEY REFERENCES dbo.Customers(Id) ON DELETE CASCADE,
+                    ProductId  INT       NOT NULL CONSTRAINT FK_CartItems_Products  FOREIGN KEY REFERENCES dbo.Products(Id),
+                    Quantity   INT       NOT NULL CONSTRAINT CK_CartItems_Qty CHECK (Quantity > 0),
+                    CreatedAt  DATETIME2 NOT NULL CONSTRAINT DF_CartItems_CreatedAt DEFAULT SYSDATETIME(),
+                    UpdatedAt  DATETIME2 NOT NULL CONSTRAINT DF_CartItems_UpdatedAt DEFAULT SYSDATETIME()
+                );
+                CREATE UNIQUE INDEX IX_CartItems_Customer_Product ON dbo.CartItems (CustomerId, ProductId);
+            END
+
+            IF OBJECT_ID(N'dbo.CustomerOrders') IS NULL
+            BEGIN
+                CREATE TABLE dbo.CustomerOrders (
+                    Id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CustomerOrders PRIMARY KEY,
+                    OrderNo         NVARCHAR(40)   NOT NULL,
+                    CustomerId      INT            NOT NULL CONSTRAINT FK_CustomerOrders_Customers FOREIGN KEY REFERENCES dbo.Customers(Id),
+                    Status          NVARCHAR(30)   NOT NULL,
+                    TotalAmount     DECIMAL(18,2)  NOT NULL,
+                    ReceiverName    NVARCHAR(50)   NOT NULL,
+                    ReceiverPhone   NVARCHAR(30)   NOT NULL,
+                    ShippingAddress NVARCHAR(300)  NOT NULL,
+                    Remark          NVARCHAR(500)  NULL,
+                    CreatedAt       DATETIME2      NOT NULL CONSTRAINT DF_CustomerOrders_CreatedAt DEFAULT SYSDATETIME(),
+                    UpdatedAt       DATETIME2      NOT NULL CONSTRAINT DF_CustomerOrders_UpdatedAt DEFAULT SYSDATETIME(),
+                    RowVersion      ROWVERSION     NOT NULL
+                );
+                CREATE UNIQUE INDEX IX_CustomerOrders_OrderNo ON dbo.CustomerOrders (OrderNo);
+                CREATE INDEX IX_CustomerOrders_Customer_CreatedAt ON dbo.CustomerOrders (CustomerId, CreatedAt);
+                CREATE INDEX IX_CustomerOrders_Status_CreatedAt ON dbo.CustomerOrders (Status, CreatedAt);
+            END
+
+            IF OBJECT_ID(N'dbo.CustomerOrderItems') IS NULL AND OBJECT_ID(N'dbo.Products') IS NOT NULL
+            BEGIN
+                CREATE TABLE dbo.CustomerOrderItems (
+                    Id                  INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CustomerOrderItems PRIMARY KEY,
+                    CustomerOrderId     INT            NOT NULL CONSTRAINT FK_CustomerOrderItems_CustomerOrders FOREIGN KEY REFERENCES dbo.CustomerOrders(Id) ON DELETE CASCADE,
+                    ProductId           INT            NOT NULL CONSTRAINT FK_CustomerOrderItems_Products       FOREIGN KEY REFERENCES dbo.Products(Id),
+                    SkuCodeSnapshot     NVARCHAR(50)   NOT NULL,
+                    ProductNameSnapshot NVARCHAR(200)  NOT NULL,
+                    UnitSnapshot        NVARCHAR(20)   NOT NULL,
+                    UnitPrice           DECIMAL(18,2)  NOT NULL,
+                    Quantity            INT            NOT NULL CONSTRAINT CK_CustomerOrderItems_Qty CHECK (Quantity > 0),
+                    Subtotal            DECIMAL(18,2)  NOT NULL
+                );
+                CREATE INDEX IX_CustomerOrderItems_CustomerOrderId ON dbo.CustomerOrderItems (CustomerOrderId);
+            END
+
+            IF OBJECT_ID(N'dbo.Orders') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH(N'dbo.Orders', N'Source') IS NULL
+                    ALTER TABLE dbo.Orders ADD Source NVARCHAR(20) NOT NULL CONSTRAINT DF_Orders_Source DEFAULT 'Admin';
+                IF COL_LENGTH(N'dbo.Orders', N'CustomerOrderId') IS NULL
+                    ALTER TABLE dbo.Orders ADD CustomerOrderId INT NULL;
+                IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Orders_CustomerOrderId' AND object_id = OBJECT_ID(N'dbo.Orders'))
+                    CREATE INDEX IX_Orders_CustomerOrderId ON dbo.Orders (CustomerOrderId);
+                IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Orders_CustomerOrders')
+                    ALTER TABLE dbo.Orders ADD CONSTRAINT FK_Orders_CustomerOrders FOREIGN KEY (CustomerOrderId) REFERENCES dbo.CustomerOrders(Id);
+            END
             """);
 
         var defaults = new (string Username, string Name, string Role)[]

@@ -47,7 +47,7 @@ public class UsersController(UserService users) : ApiControllerBase
 /// 供单据列表、库存流水把 operatorId 映射为操作人姓名。
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/users")]
 public class UserDirectoryController(UserService users) : ApiControllerBase
 {

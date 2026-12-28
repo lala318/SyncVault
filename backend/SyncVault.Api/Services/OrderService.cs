@@ -177,24 +177,62 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
         order.Status = target;
         order.UpdatedAt = DateTime.Now;
 
+        CustomerOrderStatusChangedPayload? customerNotify = null;
+        int? notifyCustomerId = null;
+
+        if (order.CustomerOrderId is int coId)
+        {
+            var customerOrder = await db.CustomerOrders
+                .Include(co => co.FulfillmentOrders)
+                .FirstOrDefaultAsync(co => co.Id == coId);
+            if (customerOrder is not null)
+            {
+                var statuses = customerOrder.FulfillmentOrders
+                    .Select(fo => fo.Id == order.Id ? target : fo.Status)
+                    .ToList();
+                customerOrder.Status = CustomerOrderService.DeriveStatus(statuses);
+                customerOrder.UpdatedAt = order.UpdatedAt;
+
+                var whName = order.FromWarehouseId is int fwid
+                    ? (await db.Warehouses.AsNoTracking().Where(w => w.Id == fwid).Select(w => w.Name).FirstOrDefaultAsync() ?? string.Empty)
+                    : string.Empty;
+
+                notifyCustomerId = customerOrder.CustomerId;
+                customerNotify = new CustomerOrderStatusChangedPayload
+                {
+                    CustomerOrderId = customerOrder.Id,
+                    CustomerOrderNo = customerOrder.OrderNo,
+                    Status = customerOrder.Status,
+                    CanCancel = CustomerOrderService.CanCancel(statuses),
+                    SubOrderId = order.Id,
+                    SubOrderNo = order.OrderNo,
+                    SubOrderStatus = target,
+                    WarehouseId = order.FromWarehouseId ?? 0,
+                    WarehouseName = whName,
+                    UpdatedAt = order.UpdatedAt
+                };
+            }
+        }
+
         await db.SaveChangesAsync();
         await tx.CommitAsync();
 
         logger.LogInformation("单据 {OrderNo} 状态 {From} → {To}", order.OrderNo, previous, target);
 
         var dto = await GetDtoAsync(order.Id);
-        await NotifyStatusChangedAsync(dto);
+        await NotifyStatusChangedAsync(dto, notifyCustomerId, customerNotify);
         return dto;
     }
 
     // ───────────── 查询 ─────────────
-    public async Task<List<OrderDto>> QueryAsync(int? warehouseId, OrderStatus? status, OrderType? type)
+    public async Task<List<OrderDto>> QueryAsync(int? warehouseId, OrderStatus? status, OrderType? type, OrderSource? source = null)
     {
         var q = db.Orders.AsNoTracking().AsQueryable();
         if (warehouseId.HasValue)
             q = q.Where(o => o.FromWarehouseId == warehouseId || o.ToWarehouseId == warehouseId);
         if (status.HasValue) q = q.Where(o => o.Status == status);
         if (type.HasValue) q = q.Where(o => o.OrderType == type);
+        if (source.HasValue) q = q.Where(o => o.Source == source);
 
         var orders = await WithDetails(q)
             .OrderByDescending(o => o.CreatedAt).ThenByDescending(o => o.Id)
@@ -212,14 +250,18 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
     // ───────────── 内部方法 ─────────────
     private static IQueryable<Order> WithDetails(IQueryable<Order> q) =>
         q.Include(o => o.FromWarehouse).Include(o => o.ToWarehouse)
+         .Include(o => o.CustomerOrder)
          .Include(o => o.Items).ThenInclude(i => i.Product);
 
-    private static OrderDto ToDto(Order o) => new()
+    internal static OrderDto ToDto(Order o) => new()
     {
         Id = o.Id,
         OrderNo = o.OrderNo,
         OrderType = o.OrderType,
         Status = o.Status,
+        Source = o.Source,
+        CustomerOrderId = o.CustomerOrderId,
+        CustomerOrderNo = o.CustomerOrder?.OrderNo,
         FromWarehouseId = o.FromWarehouseId,
         FromWarehouseName = o.FromWarehouse?.Name,
         ToWarehouseId = o.ToWarehouseId,
@@ -300,7 +342,7 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
         }
     }
 
-    private async Task NotifyStatusChangedAsync(OrderDto dto)
+    private async Task NotifyStatusChangedAsync(OrderDto dto, int? notifyCustomerId = null, CustomerOrderStatusChangedPayload? customerNotify = null)
     {
         try
         {
@@ -312,6 +354,10 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
             // 调拨发货后，收货仓大屏出现"待签收"新任务
             if (dto.OrderType == OrderType.Transfer && dto.Status == OrderStatus.InTransit && dto.ToWarehouseId is int toId)
                 await hub.Clients.Group(InventoryHub.WarehouseGroup(toId)).SendAsync("ReceiveNewOrder", dto);
+
+            if (notifyCustomerId is int cid && customerNotify is not null)
+                await hub.Clients.Group(InventoryHub.CustomerGroup(cid))
+                    .SendAsync("ReceiveCustomerOrderStatusChanged", customerNotify);
         }
         catch (Exception ex)
         {

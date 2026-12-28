@@ -6,6 +6,10 @@ public enum OrderType { Inbound, Outbound, Transfer }
 
 public enum OrderStatus { Pending, InTransit, Completed, Cancelled }
 
+public enum OrderSource { Admin, Customer }
+
+public enum CustomerOrderStatus { Pending, PartialCompleted, Completed, Cancelled }
+
 /// <summary>库存变动类型（流水表）</summary>
 public enum InventoryChangeType
 {
@@ -36,6 +40,11 @@ public class Product
     public string Name { get; set; } = string.Empty;
     public string Unit { get; set; } = string.Empty;
     public int SafetyStock { get; set; }
+    public decimal Price { get; set; }
+    public bool IsOnSale { get; set; } = true;
+    public string? Category { get; set; }
+    public string? Description { get; set; }
+    public string? ImageUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
@@ -81,6 +90,8 @@ public class Order
     public string OrderNo { get; set; } = string.Empty;
     public OrderType OrderType { get; set; }
     public OrderStatus Status { get; set; }
+    public OrderSource Source { get; set; } = OrderSource.Admin;
+    public int? CustomerOrderId { get; set; }
     public int? FromWarehouseId { get; set; }
     public int? ToWarehouseId { get; set; }
     public int OperatorId { get; set; }
@@ -90,6 +101,7 @@ public class Order
     [Timestamp]
     public byte[] RowVersion { get; set; } = null!;
 
+    public CustomerOrder? CustomerOrder { get; set; }
     public Warehouse? FromWarehouse { get; set; }
     public Warehouse? ToWarehouse { get; set; }
     public List<OrderItem> Items { get; set; } = new();
@@ -120,4 +132,73 @@ public class User
     public int TokenVersion { get; set; } = 0;
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? UpdatedAt { get; set; }
+}
+
+/// <summary>客户端（商城）独立客户账号，与后台 Users 表完全隔离</summary>
+public class Customer
+{
+    public int Id { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? Phone { get; set; }
+    public string? DefaultAddress { get; set; }
+    public bool IsActive { get; set; } = true;
+    public int TokenVersion { get; set; } = 0;
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? UpdatedAt { get; set; }
+}
+
+/// <summary>客户端持久化购物车明细（每个客户 × 商品一行）</summary>
+public class CartItem
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public int ProductId { get; set; }
+    public int Quantity { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+
+    public Customer Customer { get; set; } = null!;
+    public Product Product { get; set; } = null!;
+}
+
+/// <summary>客户购买主订单（一笔主单跨仓拆单后关联 1~N 张后台 Outbound 出库单）</summary>
+public class CustomerOrder
+{
+    public int Id { get; set; }
+    public string OrderNo { get; set; } = string.Empty;
+    public int CustomerId { get; set; }
+    public CustomerOrderStatus Status { get; set; } = CustomerOrderStatus.Pending;
+    public decimal TotalAmount { get; set; }
+    public string ReceiverName { get; set; } = string.Empty;
+    public string ReceiverPhone { get; set; } = string.Empty;
+    public string ShippingAddress { get; set; } = string.Empty;
+    public string? Remark { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+
+    [Timestamp]
+    public byte[] RowVersion { get; set; } = null!;
+
+    public Customer Customer { get; set; } = null!;
+    public List<CustomerOrderItem> Items { get; set; } = new();
+    public List<Order> FulfillmentOrders { get; set; } = new();
+}
+
+/// <summary>客户主订单商品明细（含下单时商品信息与单价快照）</summary>
+public class CustomerOrderItem
+{
+    public int Id { get; set; }
+    public int CustomerOrderId { get; set; }
+    public int ProductId { get; set; }
+    public string SkuCodeSnapshot { get; set; } = string.Empty;
+    public string ProductNameSnapshot { get; set; } = string.Empty;
+    public string UnitSnapshot { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+    public int Quantity { get; set; }
+    public decimal Subtotal { get; set; }
+
+    public CustomerOrder CustomerOrder { get; set; } = null!;
+    public Product Product { get; set; } = null!;
 }

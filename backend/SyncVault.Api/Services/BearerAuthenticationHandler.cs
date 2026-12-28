@@ -42,12 +42,38 @@ public class BearerAuthenticationHandler(
         if (parsed is null)
             return AuthenticateResult.Fail("Token 无效或已过期");
 
-        if (!int.TryParse(parsed.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
+        if (!int.TryParse(parsed.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
             !int.TryParse(parsed.FindFirst("tv")?.Value, out var tv))
             return AuthenticateResult.Fail("Token 缺少有效身份信息");
 
+        var userType = parsed.FindFirst("userType")?.Value ?? "Staff";
         var db = Context.RequestServices.GetRequiredService<AppDbContext>();
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+
+        if (string.Equals(userType, "Customer", StringComparison.OrdinalIgnoreCase))
+        {
+            var customer = await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == accountId);
+            if (customer is null)
+                return AuthenticateResult.Fail("客户账号不存在");
+            if (!customer.IsActive)
+                return AuthenticateResult.Fail("客户账号已被停用");
+            if (customer.TokenVersion != tv)
+                return AuthenticateResult.Fail("登录凭证已失效（密码或账号状态已变更）");
+
+            var customerClaims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, customer.Id.ToString()),
+                new("customerId", customer.Id.ToString()),
+                new("userType", "Customer"),
+                new("username", customer.Username),
+                new(ClaimTypes.Name, customer.Name),
+                new(ClaimTypes.Role, "Customer"),
+                new("tv", customer.TokenVersion.ToString())
+            };
+            var customerIdentity = new ClaimsIdentity(customerClaims, Scheme.Name, ClaimTypes.Name, ClaimTypes.Role);
+            return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(customerIdentity), Scheme.Name));
+        }
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == accountId);
         if (user is null)
             return AuthenticateResult.Fail("账号不存在");
         if (!user.IsActive)
@@ -59,6 +85,7 @@ public class BearerAuthenticationHandler(
         {
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new("userId", user.Id.ToString()),
+            new("userType", "Staff"),
             new("username", user.Username),
             new(ClaimTypes.Name, user.Name),
             new(ClaimTypes.Role, user.Role),

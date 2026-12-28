@@ -11,7 +11,7 @@ using SyncVault.Api.Services;
 namespace SyncVault.Api.Controllers;
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/warehouses")]
 public class WarehousesController(AppDbContext db) : ApiControllerBase
 {
@@ -92,7 +92,7 @@ public class WarehousesController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/products")]
 public class ProductsController(AppDbContext db) : ApiControllerBase
 {
@@ -122,13 +122,24 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
         if (await db.Products.AnyAsync(p => p.SkuCode == sku))
             throw BusinessException.BadRequest($"SKU 已存在：{sku}");
 
-        var product = new Product { SkuCode = sku, Name = name, Unit = unit, SafetyStock = req.SafetyStock };
+        var product = new Product
+        {
+            SkuCode = sku,
+            Name = name,
+            Unit = unit,
+            SafetyStock = req.SafetyStock,
+            Price = req.Price ?? 0m,
+            IsOnSale = req.IsOnSale ?? true,
+            Category = NullIfBlank(req.Category),
+            Description = NullIfBlank(req.Description),
+            ImageUrl = NullIfBlank(req.ImageUrl)
+        };
         db.Products.Add(product);
         await db.SaveChangesAsync();
         return Success(ToDto(product));
     }
 
-    /// <summary>修改商品信息（SKU 编码 / 名称 / 单位 / 安全库存预警线），整体更新</summary>
+    /// <summary>修改商品信息（SKU 编码 / 名称 / 单位 / 安全库存预警线 / 商城扩展字段）</summary>
     [HttpPut("{id:int}")]
     [Authorize(Roles = "Admin,Operator")]
     public async Task<IActionResult> Update(int id, [FromBody] CreateProductRequest req)
@@ -147,19 +158,35 @@ public class ProductsController(AppDbContext db) : ApiControllerBase
         product.Name = name;
         product.Unit = unit;
         product.SafetyStock = req.SafetyStock;
+        if (req.Price.HasValue) product.Price = req.Price.Value;
+        if (req.IsOnSale.HasValue) product.IsOnSale = req.IsOnSale.Value;
+        if (req.Category is not null) product.Category = NullIfBlank(req.Category);
+        if (req.Description is not null) product.Description = NullIfBlank(req.Description);
+        if (req.ImageUrl is not null) product.ImageUrl = NullIfBlank(req.ImageUrl);
         await db.SaveChangesAsync();
         return Success(ToDto(product));
     }
 
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
     private static ProductDto ToDto(Product p) => new()
     {
-        Id = p.Id, SkuCode = p.SkuCode, Name = p.Name, Unit = p.Unit,
-        SafetyStock = p.SafetyStock, CreatedAt = p.CreatedAt
+        Id = p.Id,
+        SkuCode = p.SkuCode,
+        Name = p.Name,
+        Unit = p.Unit,
+        SafetyStock = p.SafetyStock,
+        Price = p.Price,
+        IsOnSale = p.IsOnSale,
+        Category = p.Category,
+        Description = p.Description,
+        ImageUrl = p.ImageUrl,
+        CreatedAt = p.CreatedAt
     };
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/inventories")]
 public class InventoriesController(AppDbContext db) : ApiControllerBase
 {
@@ -190,7 +217,7 @@ public class InventoriesController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/inventory-logs")]
 public class InventoryLogsController(AppDbContext db) : ApiControllerBase
 {
@@ -229,15 +256,15 @@ public class InventoryLogsController(AppDbContext db) : ApiControllerBase
 }
 
 [ApiController]
-[Authorize]
+[Authorize(Roles = "Admin,Operator,Screen")]
 [Route("api/orders")]
 public class OrdersController(OrderService service) : ApiControllerBase
 {
-    /// <summary>获取单据列表。warehouseId 匹配调出仓或调入仓；可按 status、orderType 过滤</summary>
+    /// <summary>获取单据列表。warehouseId 匹配调出仓或调入仓；可按 status、orderType、source 过滤</summary>
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int? warehouseId, [FromQuery] OrderStatus? status,
-        [FromQuery] OrderType? orderType) =>
-        Success(await service.QueryAsync(warehouseId, status, orderType));
+        [FromQuery] OrderType? orderType, [FromQuery] OrderSource? source) =>
+        Success(await service.QueryAsync(warehouseId, status, orderType, source));
 
     /// <summary>创建入库/出库/调拨单（出库/调拨会锁定发货仓库存）；制单人取当前登录用户，仅 Admin / Operator</summary>
     [HttpPost]

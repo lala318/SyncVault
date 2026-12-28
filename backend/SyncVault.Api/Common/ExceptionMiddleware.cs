@@ -47,8 +47,10 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
             // 唯一索引 / 唯一约束冲突
             case 2601 or 2627:
                 if (text.Contains("IX_Products_SkuCode")) return (400, "SKU 已存在，请更换 skuCode");
-                if (text.Contains("IX_Orders_OrderNo")) return (409, "单据号冲突，请重试");
+                if (text.Contains("IX_Customers_Username")) return (400, "用户名已被注册，请更换");
+                if (text.Contains("IX_Orders_OrderNo") || text.Contains("IX_CustomerOrders_OrderNo")) return (409, "单据号冲突，请重试");
                 if (text.Contains("IX_Inventories_Warehouse_Product")) return (409, "库存记录已被其他人创建，请刷新后重试");
+                if (text.Contains("IX_CartItems_Customer_Product")) return (409, "购物车并发冲突，请重试");
                 return (409, "数据已存在，请勿重复提交");
 
             // CHECK / FOREIGN KEY 约束
