@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SyncVault 云仓优选商城</title>
+  <script src="vendor/signalr/signalr.min.js"></script>
+  <link rel="stylesheet" href="css/shop.css">
+</head>
+<body>
+
+  <!-- ==================== 顶栏 ==================== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="logo" id="logoHome">
+        <div class="logo-mark">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        </div>
+        <div class="logo-text">
+          <strong>SyncVault 优选商城</strong>
+          <small>CLOUD WAREHOUSE SHOP</small>
+        </div>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab active" id="navShop" type="button">商城首页</button>
+        <button class="nav-tab" id="navOrders" type="button">我的订单<span class="nav-badge hidden" id="navOrderCount">0</span></button>
+      </nav>
+
+      <div class="search-box">
+        <span class="search-ico">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </span>
+        <input type="text" id="searchInput" placeholder="搜索商品名称、SKU 编码..." autocomplete="off">
+        <button class="search-btn" id="searchBtn" type="button" title="搜索">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <button class="cart-btn" id="openCartBtn" type="button" title="购物车">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+        <span>购物车</span>
+        <span class="cart-count hidden" id="cartBadge">0</span>
+      </button>
+
+      <div class="user-area" id="userArea">
+        <!-- 由 JS 渲染登录按钮或用户菜单 -->
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 商城首页视图 ==================== -->
+  <main class="container" id="viewShop">
+    <section class="hero">
+      <div class="hero-tag">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+        多仓云仓直发 · 智能库存调度
+      </div>
+      <h1>工业好物现货直供，跨仓协同极速达</h1>
+      <p>下单后系统自动按各仓实时库存计算最优发货仓：单仓可满足则整仓发出，跨仓自动拆分配货，物流履约进度全程可查。</p>
+      <div class="hero-feats">
+        <span>✓ 单仓优先整单发出</span>
+        <span>✓ 缺货自动跨仓拆单</span>
+        <span>✓ 实时锁库不超卖</span>
+        <span>✓ 大屏联动秒级推送</span>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><b id="statSku">-</b><small>在售 SKU</small></div>
+        <div class="hero-stat"><b id="statWh">3</b><small>协同云仓</small></div>
+        <div class="hero-stat"><b>99.8%</b><small>发货履约率</small></div>
+      </div>
+    </section>
+
+    <section class="filter-bar">
+      <div class="cat-row" id="categoryRow">
+        <span class="cat-label">分类</span>
+        <button class="cat-pill active" data-cat="" type="button">全部</button>
+      </div>
+      <div class="sort-row">
+        <div class="sort-group">
+          <span class="sort-label">排序</span>
+          <select class="select" id="sortSelect">
+            <option value="newest">默认 / 最新上架</option>
+            <option value="price_asc">价格从低到高</option>
+            <option value="price_desc">价格从高到低</option>
+            <option value="stock_desc">库存从多到少</option>
+          </select>
+          <label class="check-line"><input type="checkbox" id="inStockOnly"> 仅看有货</label>
+        </div>
+        <div class="result-hint" id="resultHint">正在加载商品...</div>
+      </div>
+    </section>
+
+    <div id="productArea">
+      <div class="skel-grid">
+        <div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div>
+        <div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== 我的订单视图 ==================== -->
+  <main class="container hidden" id="viewOrders">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <div>
+        <h2 style="margin:0 0 4px;font-size:23px;">我的订单</h2>
+        <p style="margin:0;color:var(--text-3);font-size:13px;">查看子仓出库履约进度；所有子单处于「待处理」时整单可取消并释放锁定库存。</p>
+      </div>
+      <button class="btn btn-ghost" id="refreshOrdersBtn" type="button">刷新进度</button>
+    </div>
+    <div class="order-tabs" id="orderStatusTabs">
+      <button class="order-tab active" data-status="" type="button">全部订单</button>
+      <button class="order-tab" data-status="Pending" type="button">待处理</button>
+      <button class="order-tab" data-status="PartialCompleted" type="button">部分已出库</button>
+      <button class="order-tab" data-status="Completed" type="button">已完成</button>
+      <button class="order-tab" data-status="Cancelled" type="button">已取消</button>
+    </div>
+    <div id="orderArea"></div>
+  </main>
+
+  <!-- ==================== 页脚 ==================== -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>SyncVault 云仓优选商城 · 基于多仓库存实时调度系统构建</div>
+      <div style="display:flex;align-items:center;gap:14px;">
+        <span id="realtimeHint" class="hidden" style="display:inline-flex;align-items:center;gap:5px;">实时推送：<b id="realtimeState">未连接</b></span>
+        <button class="mode-pill" id="modePill" type="button" title="点击切换 真实后端 / 演示数据 模式">
+          <span class="dot"></span><span id="modePillText">正在检测后端...</span>
+        </button>
+        <a href="index.html" target="_blank" style="color:var(--brand);font-weight:600;">管理后台 ↗</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== 购物车抽屉 ==================== -->
+  <div class="overlay hidden" id="cartOverlay"></div>
+  <aside class="drawer" id="cartDrawer" aria-label="购物车">
+    <div class="drawer-head">
+      <h3>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+        我的购物车
+      </h3>
+      <button class="close-x" id="closeCartBtn" type="button">✕</button>
+    </div>
+    <div class="drawer-body" id="cartBody"></div>
+    <div class="drawer-foot" id="cartFoot"></div>
+  </aside>
+
+  <!-- ==================== 通用弹窗挂载点 ==================== -->
+  <div id="modalRoot"></div>
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="js/shop.js"></script>
+</body>
+</html>
