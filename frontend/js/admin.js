@@ -485,7 +485,7 @@
         ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认发货后发出仓的库存随之核销，货物转入在途；收货方签收后计入其可用库存。</span></div>'
       };
     } else if (action === 'dispatch') {
-      targetStatus = 'Completed';
+      targetStatus = 'InTransit';
       opts = {
         title: '确认出库',
         subtitle: order.orderNo + ' · 出库单',
@@ -497,7 +497,7 @@
           ['发出仓库', esc(order.fromWarehouseName || '—')],
           ['出库去向', '外部客户'],
           ['商品明细', itemsTextList(order)]
-        ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认出库后将扣减发出仓的库存并生成出库流水，单据完成。</span></div>'
+        ]) + '<div class="confirm-note">' + icon('alert') + '<span>确认出库后将核销发出仓的锁定库存，货物转入<strong>在途</strong>；客户签收后再点击「确认签收」完成订单。</span></div>'
       };
     } else if (action === 'complete') {
       targetStatus = 'Completed';

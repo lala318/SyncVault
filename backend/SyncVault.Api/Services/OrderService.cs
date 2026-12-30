@@ -143,10 +143,10 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
                 }
             }
         }
-        else if (order.OrderType == OrderType.Transfer && target == OrderStatus.InTransit
-                 || order.OrderType == OrderType.Outbound && target == OrderStatus.Completed)
+        else if ((order.OrderType == OrderType.Transfer || order.OrderType == OrderType.Outbound)
+                 && target == OrderStatus.InTransit)
         {
-            // 发货 / 出库完成：扣减锁定库存
+            // 发货 / 出库：扣减锁定库存，货物转入在途
             var fromId = order.FromWarehouseId!.Value;
             var invs = await LoadInventoriesAsync(fromId, productIds);
             foreach (var item in order.Items)
@@ -155,6 +155,10 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
                 inv.LockedQty -= item.Quantity;
                 AddLog(order, fromId, inv, InventoryChangeType.Deduct, 0, -item.Quantity, req.OperatorId);
             }
+        }
+        else if (order.OrderType == OrderType.Outbound && target == OrderStatus.Completed)
+        {
+            // 出库单外部客户签收：库存已在「确认出库」时扣减，此处仅完成单据，不再变动仓库库存
         }
         else
         {
@@ -285,7 +289,8 @@ public class OrderService(AppDbContext db, IHubContext<InventoryHub> hub, ILogge
         (OrderType.Transfer, OrderStatus.Pending, OrderStatus.InTransit) => true,
         (OrderType.Transfer, OrderStatus.InTransit, OrderStatus.Completed) => true,
         (OrderType.Inbound, OrderStatus.Pending, OrderStatus.Completed) => true,
-        (OrderType.Outbound, OrderStatus.Pending, OrderStatus.Completed) => true,
+        (OrderType.Outbound, OrderStatus.Pending, OrderStatus.InTransit) => true,
+        (OrderType.Outbound, OrderStatus.InTransit, OrderStatus.Completed) => true,
         _ => false
     };
 

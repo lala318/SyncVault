@@ -205,7 +205,7 @@
         : operatorName(o.operatorId);
     }
     if (o.status === 'Completed' && !o.completedAt) o.completedAt = o.updatedAt;
-    if ((o.status === 'InTransit' || (o.status === 'Completed' && o.orderType === 'Transfer')) && !o.shippedAt) {
+    if ((o.status === 'InTransit' || (o.status === 'Completed' && o.orderType !== 'Inbound')) && !o.shippedAt) {
       o.shippedAt = o.updatedAt;
     }
     return o;

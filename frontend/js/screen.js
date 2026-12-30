@@ -30,7 +30,9 @@
     orders: [],
     warehouseId: null,
     soundOn: true,
-    loading: false
+    loading: false,
+    dismissedAlertSig: '',
+    lastAlertBarSig: null
   };
 
   var recentMutations = {};
@@ -69,11 +71,15 @@
   /**
    * 判断当前仓库对该单据可执行的操作
    * 返回 { kind: 'ship' | 'dispatch' | 'receive' | 'complete', targetStatus, label, cls, icon } 或 null
-   *   ship=调拨发货(Pending→InTransit)  dispatch=出库确认(Pending→Completed)
+   *   ship=调拨发货(Pending→InTransit)  dispatch=出库确认(Pending→InTransit，之后确认签收转 Completed)
    *   complete=入库确认(Pending→Completed)  receive=调拨签收(InTransit→Completed)
    */
   function taskAction(order) {
-    var wid = state.warehouseId;
+    return taskActionFor(order, state.warehouseId);
+  }
+
+  // 判断指定仓库（不限于当前大屏所在仓）对该单据是否有可执行操作
+  function taskActionFor(order, wid) {
     if (order.status === 'Pending') {
       if (order.orderType === 'Inbound') {
         if (order.toWarehouseId === wid) {
@@ -83,8 +89,8 @@
       }
       if (order.fromWarehouseId === wid) {
         if (order.orderType === 'Outbound') {
-          // 契约：出库单 Pending → Completed（无在途环节）
-          return { kind: 'dispatch', targetStatus: 'Completed', label: '确认出库', cls: 'is-ship', icon: 'truck' };
+          // 出库单走两段式：Pending → InTransit（确认出库发货）→ Completed（确认签收）
+          return { kind: 'dispatch', targetStatus: 'InTransit', label: '确认出库', cls: 'is-ship', icon: 'truck' };
         }
         return { kind: 'ship', targetStatus: 'InTransit', label: '确认发货', cls: 'is-ship', icon: 'truck' };
       }
@@ -276,6 +282,86 @@
     $('#statActionable').textContent = actionable;
     $('#statTransit').textContent = parts.transit.length;
     $('#statDone').textContent = parts.done.length;
+    renderWhAlerts();
+  }
+
+  /* ==================================================================
+   * 跨仓红点提醒：当其他仓库（如 B 仓）有待处理任务、而当前停在默认仓（如 C 仓）时提醒
+   * ================================================================== */
+
+  function otherWarehouseAlerts() {
+    var alerts = [];
+    state.warehouses.forEach(function (w) {
+      if (w.id === state.warehouseId) return;
+      var count = 0;
+      state.orders.forEach(function (o) {
+        if (taskActionFor(o, w.id)) count += 1;
+      });
+      if (count > 0) alerts.push({ warehouse: w, count: count });
+    });
+    alerts.sort(function (a, b) { return b.count - a.count || a.warehouse.id - b.warehouse.id; });
+    return alerts;
+  }
+
+  function renderWhAlerts() {
+    var alerts = otherWarehouseAlerts();
+    var dot = $('#whSelectDot');
+    var wrap = $('#screenWhWrap');
+    var hasOther = alerts.length > 0;
+
+    if (dot) {
+      dot.hidden = !hasOther;
+      dot.title = hasOther
+        ? '其他仓库有待处理任务：' + alerts.map(function (a) { return a.warehouse.name + '（' + a.count + ' 单）'; }).join('、')
+        : '';
+    }
+    if (wrap) wrap.classList.toggle('has-alert', hasOther);
+
+    // 原生下拉选项无法内嵌 HTML 红点，用文字后缀标注各仓待处理数量
+    $$('#screenWhSelect option').forEach(function (opt) {
+      var wid = Number(opt.value);
+      var w = null;
+      for (var i = 0; i < state.warehouses.length; i++) {
+        if (state.warehouses[i].id === wid) { w = state.warehouses[i]; break; }
+      }
+      if (!w) return;
+      var hit = alerts.filter(function (a) { return a.warehouse.id === wid; })[0];
+      var label = w.name + (hit ? '（待处理 ' + hit.count + ' 单）' : '');
+      if (opt.textContent !== label) opt.textContent = label;
+    });
+
+    var bar = $('#whAlertBar');
+    if (!bar) return;
+    if (!hasOther) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      state.lastAlertBarSig = null;
+      return;
+    }
+
+    var sig = alerts.map(function (a) { return a.warehouse.id + ':' + a.count; }).join('|');
+    if (sig === state.dismissedAlertSig) {
+      bar.hidden = true;
+      return;
+    }
+
+    // 仅在任务变化时重建提醒条 DOM，避免定时刷新打断悬停/点击
+    if (state.lastAlertBarSig !== sig) {
+      var html = '<span class="wh-alert-bar__dot"></span>' +
+        '<span class="wh-alert-bar__label">其他仓库有货物/任务待处理，点击直达：</span>' +
+        alerts.map(function (a) {
+          return '<button type="button" class="wh-alert-chip" data-wh-id="' + a.warehouse.id + '" title="切换到 ' + esc(a.warehouse.name) + ' 作业大屏">' +
+            '<span class="wh-alert-chip__dot"></span>' +
+            '<span>' + esc(a.warehouse.name) + '</span>' +
+            '<b>' + a.count + '</b><span>单</span>' +
+            '<span class="wh-alert-chip__arrow">→</span>' +
+          '</button>';
+        }).join('') +
+        '<button type="button" class="wh-alert-close" id="whAlertCloseBtn" title="暂时收起提醒（下拉框红点仍保留）" aria-label="暂时收起提醒">' + icon('x') + '</button>';
+      bar.innerHTML = html;
+      state.lastAlertBarSig = sig;
+    }
+    bar.hidden = false;
   }
 
   // 仅根据当前 DOM 刷新计数与统计（用于动态插入卡片后，不重排已有卡片）
@@ -314,7 +400,8 @@
   function reloadOrders(opts) {
     opts = opts || {};
     if (!state.warehouseId) return Promise.resolve();
-    return api.getOrders({ warehouseId: state.warehouseId }).then(function (orders) {
+    // 拉取全部仓库单据：泳道仅渲染当前仓，其余仓单据用于跨仓红点提醒
+    return api.getOrders().then(function (orders) {
       state.orders = orders || [];
       render();
       if (opts.highlightId) highlightCard(opts.highlightId);
@@ -385,7 +472,7 @@
         confirmText: '确认出库',
         loadingText: '正在出库…',
         html: summary + '<div class="confirm-note">' + icon('alert') +
-          '<span>确认出库后将扣减「' + esc(order.fromWarehouseName || '发货仓') + '」的库存并生成出库流水，单据完成。</span></div>'
+          '<span>确认出库后将扣减「' + esc(order.fromWarehouseName || '发货仓') + '」的锁定库存并转入<strong>在途任务</strong>；客户签收后点击「确认签收」完成单据。</span></div>'
       };
     }
     if (action.kind === 'complete') {
@@ -427,7 +514,7 @@
     opts.onConfirm = function () {
       markMutation(order.id, action.targetStatus);
       return api.updateOrderStatus(order.id, action.targetStatus, OPERATOR.id).then(function () {
-        var doneTitle = action.kind === 'ship' ? '发货成功' : (action.kind === 'dispatch' ? '出库成功' : (action.kind === 'complete' ? '入库成功' : '签收成功'));
+        var doneTitle = action.kind === 'ship' ? '发货成功' : (action.kind === 'dispatch' ? '已出库，转入在途' : (action.kind === 'complete' ? '入库成功' : '签收成功'));
         SV.toast.success(doneTitle, order.orderNo + ' 已更新为「' + ((SV.ORDER_STATUS[action.targetStatus] || {}).label || '') + '」');
         return reloadOrders({ highlightId: order.id });
       }, function (err) {
@@ -523,11 +610,24 @@
 
   function handleNewOrder(order) {
     if (!order || order.id == null) return;
-    if (!involves(order, state.warehouseId)) return;
+
+    // 其他仓库的新任务：不在本仓泳道插卡，但立即点亮红点提醒
+    if (!involves(order, state.warehouseId)) {
+      if (!findOrder(order.id)) {
+        state.orders.unshift(order);
+        renderWhAlerts();
+        var targetWh = order.orderType === 'Inbound' ? order.toWarehouseName : order.fromWarehouseName;
+        SV.toast.info('其他仓库有新任务', (targetWh || '其他仓') + ' · ' + order.orderNo + ' 待处理', { duration: 4200 });
+      }
+      return;
+    }
 
     // 已渲染或已在内存中则跳过，避免重复插入
     if (document.querySelector('.task-card[data-order-id="' + order.id + '"]')) return;
-    if (findOrder(order.id)) return;
+    if (findOrder(order.id)) {
+      reloadOrders().catch(function () { /* ignore */ });
+      return;
+    }
 
     state.orders.unshift(order);
 
@@ -577,7 +677,14 @@
       var label = (SV.ORDER_STATUS[newStatus] || {}).label || newStatus;
       SV.toast.info('任务状态更新', order.orderNo + ' 已流转为「' + label + '」');
     }
-    reloadOrders({ highlightId: orderId }).catch(function () { /* ignore */ });
+    reloadOrders({ highlightId: order && involves(order, state.warehouseId) ? orderId : null }).catch(function () { /* ignore */ });
+  }
+
+  function joinAllWarehouseGroups() {
+    if (!SV.Realtime || !SV.Realtime.joinWarehouseGroup) return Promise.resolve();
+    return Promise.all(state.warehouses.map(function (w) {
+      return SV.Realtime.joinWarehouseGroup(w.id).catch(function () { /* 单仓加入失败忽略 */ });
+    }));
   }
 
   function bindRealtime() {
@@ -586,7 +693,8 @@
     rt.on('ReceiveNewOrder', handleNewOrder);
     rt.on('ReceiveOrderStatusChanged', handleStatusChanged);
     rt.start().then(function () {
-      if (state.warehouseId) return rt.joinWarehouseGroup(state.warehouseId);
+      // 订阅所有仓库分组，其他仓新单/状态变更也能实时刷新红点提醒
+      return joinAllWarehouseGroups();
     }).catch(function (err) {
       console.warn('[SyncVault] 实时通道启动失败：', err);
     });
@@ -663,6 +771,10 @@
     if (!wid || wid === state.warehouseId) return;
     state.warehouseId = wid;
     try { localStorage.setItem(WH_KEY, String(wid)); } catch (e) { /* ignore */ }
+    var sel = $('#screenWhSelect');
+    if (sel && sel.value !== String(wid)) sel.value = String(wid);
+    state.dismissedAlertSig = '';
+    renderWhAlerts();
     updateDocTitle();
     if (SV.Realtime && SV.Realtime.joinWarehouseGroup) {
       SV.Realtime.joinWarehouseGroup(wid).catch(function () { /* ignore */ });
@@ -678,6 +790,20 @@
 
   function bindEvents() {
     $('#screenWhSelect').addEventListener('change', function () { switchWarehouse(this.value); });
+
+    // 跨仓红点提醒条：点击仓库胶囊切换大屏仓库，点击 × 暂时收起提醒
+    $('#whAlertBar').addEventListener('click', function (e) {
+      var closeBtn = e.target.closest('.wh-alert-close');
+      if (closeBtn) {
+        state.dismissedAlertSig = otherWarehouseAlerts().map(function (a) {
+          return a.warehouse.id + ':' + a.count;
+        }).join('|');
+        $('#whAlertBar').hidden = true;
+        return;
+      }
+      var chip = e.target.closest('.wh-alert-chip');
+      if (chip) switchWarehouse(chip.getAttribute('data-wh-id'));
+    });
 
     // 泳道按钮事件委托
     ['#lanePending', '#laneTransit'].forEach(function (sel) {
@@ -755,7 +881,7 @@
       bindRealtime();
       return reloadOrders().then(function () {
         if (SV.Realtime && SV.Realtime.joinWarehouseGroup && state.warehouseId) {
-          return SV.Realtime.joinWarehouseGroup(state.warehouseId);
+          return SV.Realtime.joinWarehouseGroup(state.warehouseId).catch(function () { /* 分组订阅失败不影响已加载泳道 */ });
         }
       });
     }).catch(function (err) {

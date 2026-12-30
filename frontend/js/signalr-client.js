@@ -232,6 +232,9 @@
     if (!id) return Promise.resolve();
     joinedGroups[id] = true;
     if (adapter === 'hub' && connection) {
+      var connectedState = (window.signalR.HubConnectionState && window.signalR.HubConnectionState.Connected) || 'Connected';
+      // 仅在连接已就绪时立即调用；连接中/重连中由 start/onreconnected 按 joinedGroups 自动补加
+      if (connection.state !== connectedState) return Promise.resolve();
       return connection.invoke('JoinWarehouseGroup', id).catch(function (err) {
         console.warn('[SyncVault] 加入仓库分组失败：', err);
         throw err;

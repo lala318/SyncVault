@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1222'/%3E%3Cpath d='M32 14 48 23v18L32 50 16 41V23z' fill='none' stroke='%2338bdf8' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%2338bdf8' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
   <link rel="stylesheet" href="css/common.css?v=5">
-  <link rel="stylesheet" href="css/screen.css">
+  <link rel="stylesheet" href="css/screen.css?v=2">
 </head>
 <body class="page-screen">
 
@@ -28,7 +28,10 @@
       </a>
       <div class="screen-wh">
         <label for="screenWhSelect">当前仓库</label>
-        <select id="screenWhSelect" class="screen-select" aria-label="选择仓库"></select>
+        <div class="screen-select-wrap" id="screenWhWrap">
+          <select id="screenWhSelect" class="screen-select" aria-label="选择仓库"></select>
+          <span class="wh-select-dot" id="whSelectDot" hidden></span>
+        </div>
       </div>
     </div>
 
@@ -120,6 +123,9 @@
       <button type="button" id="soundHintClose" aria-label="关闭提示"><i data-icon="x"></i></button>
     </div>
 
+    <!-- 其他仓库待处理任务红点提醒条 -->
+    <div class="wh-alert-bar" id="whAlertBar" role="status" aria-live="polite" hidden></div>
+
     <!-- 三列任务泳道 -->
     <section class="lanes" aria-label="任务泳道">
       <div class="lane lane--pending" data-lane="Pending">
@@ -158,11 +164,11 @@
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="js/config.js"></script>
   <script src="js/auth.js?v=5"></script>
-  <script src="js/mock.js?v=6"></script>
-  <script src="js/api.js?v=6"></script>
+  <script src="js/mock.js?v=7"></script>
+  <script src="js/api.js?v=7"></script>
   <script src="vendor/signalr/signalr.min.js"></script>
-  <script src="js/signalr-client.js?v=5"></script>
+  <script src="js/signalr-client.js?v=6"></script>
   <script src="js/common.js?v=5"></script>
-  <script src="js/screen.js?v=5"></script>
+  <script src="js/screen.js?v=7"></script>
 </body>
 </html>
