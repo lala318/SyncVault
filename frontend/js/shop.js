@@ -563,6 +563,8 @@
                 result = JSON.parse(JSON.stringify(olist));
               } else {
                 var mOrd = /^\/shop\/orders\/(\d+)(\/cancel)?$/.exec(path);
+                var mOrdSubSign = /^\/shop\/orders\/(\d+)\/sub-orders\/(\d+)\/confirm-receipt$/.exec(path);
+                var mOrdSignAll = /^\/shop\/orders\/(\d+)\/confirm-receipt$/.exec(path);
                 if (mOrd && method === 'GET' && !mOrd[2]) {
                   var gc = Mock.authCustomer(db);
                   var go = null;
@@ -583,15 +585,40 @@
                   });
                   Mock.deriveOrder(xo);
                   result = JSON.parse(JSON.stringify(xo));
+                } else if (mOrdSubSign && method === 'POST') {
+                  // 客户确认签收指定在途子出库单
+                  var ssc = Mock.authCustomer(db);
+                  var sso = null;
+                  db.orders.forEach(function (o) { if (o.id === Number(mOrdSubSign[1]) && o.customerId === ssc.id) sso = o; });
+                  if (!sso) fail(404, '订单不存在');
+                  var targetSub = null;
+                  sso.fulfillmentOrders.forEach(function (s) { if (s.orderId === Number(mOrdSubSign[2])) targetSub = s; });
+                  if (!targetSub) fail(404, '子出库单不存在或不属于该订单');
+                  if (targetSub.status !== 'InTransit') fail(400, '仅「配送中（在途）」状态的子出库单可以确认签收');
+                  targetSub.status = 'Completed';
+                  targetSub.updatedAt = nowIso();
+                  Mock.deriveOrder(sso);
+                  result = JSON.parse(JSON.stringify(sso));
+                } else if (mOrdSignAll && method === 'POST') {
+                  // 客户确认签收主订单下全部在途子出库单
+                  var sac = Mock.authCustomer(db);
+                  var sao = null;
+                  db.orders.forEach(function (o) { if (o.id === Number(mOrdSignAll[1]) && o.customerId === sac.id) sao = o; });
+                  if (!sao) fail(404, '订单不存在');
+                  var inTransitSubs = sao.fulfillmentOrders.filter(function (s) { return s.status === 'InTransit'; });
+                  if (!inTransitSubs.length) fail(400, '当前订单没有处于「配送中（在途）」状态的子出库单，无法确认签收');
+                  inTransitSubs.forEach(function (s) { s.status = 'Completed'; s.updatedAt = nowIso(); });
+                  Mock.deriveOrder(sao);
+                  result = JSON.parse(JSON.stringify(sao));
                 } else if (method === 'POST' && /^\/shop\/demo\/sub-status$/.test(path)) {
-                  // 演示专用：模拟后台仓库流转子单状态
+                  // 演示专用：模拟后台仓库流转子单状态（确认出库 → InTransit；取消 → Cancelled）
                   var sc = Mock.authCustomer(db);
                   var so = null;
                   db.orders.forEach(function (o) { if (o.id === Number(body.orderId) && o.customerId === sc.id) so = o; });
                   if (!so) fail(404, '订单不存在');
                   so.fulfillmentOrders.forEach(function (s) {
                     if (s.orderId === Number(body.subOrderId) && s.status === 'Pending') {
-                      if (body.status === 'Completed') { s.status = 'Completed'; Mock.completeSubStock(db, s); }
+                      if (body.status === 'InTransit' || body.status === 'Completed') { s.status = 'InTransit'; Mock.completeSubStock(db, s); }
                       else if (body.status === 'Cancelled') { s.status = 'Cancelled'; Mock.releaseSubStock(db, s); }
                       s.updatedAt = nowIso();
                     }
@@ -1472,19 +1499,26 @@
         return '<tr><td><strong>' + esc(it.productName) + '</strong><div style="color:var(--text-3);font-size:11.5px;">' + esc(it.skuCode) + '</div></td>' +
           '<td>¥' + fmtMoney(it.unitPrice) + '</td><td>' + it.quantity + ' ' + esc(it.unit) + '</td><td><strong>¥' + fmtMoney(it.subtotal) + '</strong></td></tr>';
       }).join('');
+      var inTransitCount = o.fulfillmentOrders.filter(function (s) { return s.status === 'InTransit'; }).length;
       var subCards = o.fulfillmentOrders.map(function (s) {
         var itemsTxt = s.items.map(function (it) { return esc(it.productName) + ' × ' + it.quantity + esc(it.unit); }).join('<br>');
         var demoBtns = '';
         if (state.mode === 'mock' && s.status === 'Pending') {
           demoBtns = '<div style="display:flex;gap:6px;margin-top:8px;">' +
-            '<button class="btn btn-sm btn-outline-brand" data-demo-sub="Completed" data-oid="' + o.id + '" data-sid="' + s.orderId + '" type="button">模拟出库</button>' +
+            '<button class="btn btn-sm btn-outline-brand" data-demo-sub="InTransit" data-oid="' + o.id + '" data-sid="' + s.orderId + '" type="button">模拟出库</button>' +
             '<button class="btn btn-sm btn-ghost" data-demo-sub="Cancelled" data-oid="' + o.id + '" data-sid="' + s.orderId + '" type="button">模拟取消子单</button></div>';
+        }
+        var signBtnHtml = '';
+        if (s.status === 'InTransit') {
+          signBtnHtml = '<div style="margin-top:9px;display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<span style="font-size:12px;color:var(--brand,#2563eb);">包裹运输中，收货后可签收</span>' +
+            '<button class="btn btn-sm btn-primary" data-sign-sub="' + s.orderId + '" data-sign-oid="' + o.id + '" data-sign-wh="' + esc(s.warehouseName) + '" type="button">确认签收</button></div>';
         }
         return '<div class="sub-card">' +
           '<div class="sub-card-head"><span class="sub-wh">📍 ' + esc(s.warehouseName) + '</span>' + statusBadge(s.status, true) + '</div>' +
           '<div class="sub-no">出库单：' + esc(s.orderNo) + '</div>' +
           '<div class="sub-items">' + itemsTxt + '</div>' +
-          '<div class="sub-foot"><span>更新：' + esc(fmtTime(s.updatedAt)) + '</span></div>' + demoBtns +
+          '<div class="sub-foot"><span>更新：' + esc(fmtTime(s.updatedAt)) + '</span></div>' + signBtnHtml + demoBtns +
         '</div>';
       }).join('');
 
@@ -1500,6 +1534,9 @@
       var cancelBtn = o.canCancel
         ? '<button class="btn btn-danger-soft" data-cancel-order="' + o.id + '" type="button">取消订单</button>'
         : '';
+      var signAllBtn = inTransitCount > 1
+        ? '<button class="btn btn-primary" data-sign-all="' + o.id + '" type="button">一键签收全部在途（' + inTransitCount + ' 张）</button>'
+        : '';
       return '<div class="order-card">' +
         '<div class="oc-head"><div class="oc-head-left"><span class="oc-no">主订单号：' + esc(o.orderNo) + '</span><span class="oc-time">下单时间：' + esc(fmtTime(o.createdAt)) + '</span></div>' + statusBadge(o.status, false) + '</div>' +
         '<div class="oc-body">' +
@@ -1512,8 +1549,8 @@
         '<div class="oc-foot">' +
           '<div class="oc-amount">订单实付<strong>¥' + fmtMoney(o.totalAmount) + '</strong></div>' +
           '<div style="display:flex;align-items:center;gap:12px;">' +
-            (state.mode === 'mock' ? '<span style="font-size:12px;color:var(--text-3);">演示模式可点击子单上的「模拟出库」测试状态流转</span>' : '') +
-            cancelBtn +
+            (state.mode === 'mock' ? '<span style="font-size:12px;color:var(--text-3);">演示模式：点「模拟出库」进入配送中，再点「确认签收」完成订单</span>' : '') +
+            cancelBtn + signAllBtn +
           '</div>' +
         '</div>' +
       '</div>';
@@ -1530,11 +1567,47 @@
         });
       };
     });
+    area.querySelectorAll('[data-sign-sub]').forEach(function (b) {
+      b.onclick = function () {
+        var oid = Number(b.getAttribute('data-sign-oid'));
+        var sid = Number(b.getAttribute('data-sign-sub'));
+        var whName = b.getAttribute('data-sign-wh') || '发货仓';
+        confirmDialog('确认签收', '请确认您已收到「' + whName + '」发出的该子订单货物。签收后子出库单将由「配送中」变为「已完成」，且不可撤销。', '确认签收').then(function (ok) {
+          if (!ok) return;
+          b.disabled = true;
+          request('POST', '/shop/orders/' + oid + '/sub-orders/' + sid + '/confirm-receipt')
+            .then(function () {
+              toast('签收成功，子出库单已完成', 'success');
+              loadOrders(); refreshPendingOrderCount();
+            })
+            .catch(function (err) { toast(err.message || '签收失败', 'error'); loadOrders(); });
+        });
+      };
+    });
+    area.querySelectorAll('[data-sign-all]').forEach(function (b) {
+      b.onclick = function () {
+        var oid = Number(b.getAttribute('data-sign-all'));
+        confirmDialog('确认签收全部在途货物', '确认已收到该订单所有运输中的包裹吗？签收后全部在途子出库单将变为「已完成」。', '全部签收').then(function (ok) {
+          if (!ok) return;
+          b.disabled = true;
+          request('POST', '/shop/orders/' + oid + '/confirm-receipt')
+            .then(function () {
+              toast('签收成功，订单已完成', 'success');
+              loadOrders(); refreshPendingOrderCount();
+            })
+            .catch(function (err) { toast(err.message || '签收失败', 'error'); loadOrders(); });
+        });
+      };
+    });
     area.querySelectorAll('[data-demo-sub]').forEach(function (b) {
       b.onclick = function () {
         var oid = Number(b.getAttribute('data-oid')), sid = Number(b.getAttribute('data-sid')), st = b.getAttribute('data-demo-sub');
         request('POST', '/shop/demo/sub-status', { body: { orderId: oid, subOrderId: sid, status: st } })
-          .then(function () { loadOrders(); refreshPendingOrderCount(); loadCatalog(); toast('子出库单状态已模拟流转', 'success'); })
+          .then(function () {
+            loadOrders(); refreshPendingOrderCount();
+            if (st === 'InTransit') loadCatalog();
+            toast(st === 'InTransit' ? '模拟出库成功，子单已进入配送中' : '子出库单状态已模拟流转', 'success');
+          })
           .catch(function (err) { toast(err.message, 'error'); });
       };
     });

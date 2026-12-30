@@ -144,6 +144,16 @@ public class ShopOrdersController(CustomerOrderService orders) : ApiControllerBa
     public async Task<IActionResult> Cancel(int id) =>
         Success(await orders.CancelByCustomerAsync(RequireCustomerId(), id));
 
+    /// <summary>客户确认签收全部在途子出库单（InTransit → Completed）</summary>
+    [HttpPost("{id:int}/confirm-receipt")]
+    public async Task<IActionResult> ConfirmReceipt(int id) =>
+        Success(await orders.ConfirmReceiptByCustomerAsync(RequireCustomerId(), id));
+
+    /// <summary>客户确认签收指定在途子出库单（InTransit → Completed）</summary>
+    [HttpPost("{id:int}/sub-orders/{subOrderId:int}/confirm-receipt")]
+    public async Task<IActionResult> ConfirmSubOrderReceipt(int id, int subOrderId) =>
+        Success(await orders.ConfirmReceiptByCustomerAsync(RequireCustomerId(), id, subOrderId));
+
     private int RequireCustomerId()
     {
         var idStr = User.FindFirstValue(ClaimTypes.NameIdentifier);

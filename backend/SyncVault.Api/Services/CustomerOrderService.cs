@@ -18,6 +18,7 @@ namespace SyncVault.Api.Services;
 /// </summary>
 public class CustomerOrderService(
     AppDbContext db,
+    OrderService orderService,
     IHubContext<InventoryHub> hub,
     ILogger<CustomerOrderService> logger)
 {
@@ -330,6 +331,52 @@ public class CustomerOrderService(
 
         await NotifyCancelledAsync(customerOrder, notifiedSubOrders);
         return await GetDtoAsync(customerOrder.Id);
+    }
+
+    // ───────────── 客户确认签收（在途子出库单 InTransit → Completed） ─────────────
+    /// <summary>签收指定子出库单；subOrderId 为 null 时签收该主订单下所有在途（InTransit）子出库单。</summary>
+    public async Task<CustomerOrderDto> ConfirmReceiptByCustomerAsync(int customerId, int id, int? subOrderId = null)
+    {
+        var customerOrder = await db.CustomerOrders.AsNoTracking()
+            .Include(co => co.FulfillmentOrders)
+            .FirstOrDefaultAsync(co => co.Id == id && co.CustomerId == customerId)
+            ?? throw BusinessException.NotFound($"订单不存在：{id}");
+
+        var inTransitSubs = customerOrder.FulfillmentOrders
+            .Where(fo => fo.OrderType == OrderType.Outbound && fo.Status == OrderStatus.InTransit)
+            .OrderBy(fo => fo.Id)
+            .ToList();
+
+        List<Order> targets;
+        if (subOrderId.HasValue)
+        {
+            var sub = customerOrder.FulfillmentOrders.FirstOrDefault(fo => fo.Id == subOrderId.Value);
+            if (sub is null)
+                throw BusinessException.NotFound($"子出库单不存在或不属于该订单：{subOrderId.Value}");
+            if (sub.OrderType != OrderType.Outbound || sub.Status != OrderStatus.InTransit)
+                throw BusinessException.BadRequest("仅「配送中（在途）」状态的子出库单可以确认签收");
+
+            var matched = inTransitSubs.FirstOrDefault(fo => fo.Id == subOrderId.Value);
+            targets = matched is null ? new List<Order>() : new List<Order> { matched };
+        }
+        else
+        {
+            if (inTransitSubs.Count == 0)
+                throw BusinessException.BadRequest("当前订单没有处于「配送中（在途）」状态的子出库单，无法确认签收");
+            targets = inTransitSubs;
+        }
+
+        foreach (var target in targets)
+        {
+            // 复用核心状态机：OutBound InTransit→Completed 不再变动库存，自动聚合主订单状态并推送 SignalR
+            await orderService.ChangeStatusAsync(target.Id, new ChangeStatusRequest
+            {
+                TargetStatus = OrderStatus.Completed,
+                OperatorId = 0
+            });
+        }
+
+        return await GetByCustomerAsync(customerId, id);
     }
 
     // ───────────── 客户侧查询 ─────────────

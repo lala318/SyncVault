@@ -143,7 +143,7 @@
   | 单据 | 创建 (Pending) | 流转 | 取消 (Pending→Cancelled) |
   | --- | --- | --- | --- |
   | Inbound | 不动库存 | `Pending→Completed`：收货仓可用 +qty | 不动库存 |
-  | Outbound | 发货仓 可用 -qty，锁定 +qty（库存不足返回 400） | `Pending→Completed`：锁定 -qty | 锁定 -qty，可用 +qty |
+  | Outbound | 发货仓 可用 -qty，锁定 +qty（库存不足返回 400） | `Pending→InTransit`：发货仓锁定 -qty（货物转入在途）；`InTransit→Completed`：外部客户签收完成，仅更新状态、库存不再变动 | 锁定 -qty，可用 +qty（仅 Pending 可取消） |
   | Transfer | 同 Outbound | `Pending→InTransit`：发货仓锁定 -qty；`InTransit→Completed`：收货仓可用 +qty | 同 Outbound（仅 Pending 可取消） |
 
 * `GET /orders?warehouseId=` 匹配「调出仓或调入仓」；另支持 `orderType` 过滤。`GET /inventories` 另支持 `productId`；`GET /inventory-logs` 另支持 `orderId`、`limit`（默认 200，最大 1000）。
@@ -220,6 +220,8 @@
 | **客户订单** | `GET /shop/orders` | 客户 | 获取本人订单列表（含拆单履约进度） | Query: `?status=Pending\|PartialCompleted\|Completed\|Cancelled`（可选） |
 | **客户订单** | `GET /shop/orders/{id}` | 客户 | 获取本人单笔订单详情（非本人订单返回 404） | 无 |
 | **客户订单** | `POST /shop/orders/{id}/cancel` | 客户 | 取消本人订单（仅当全部关联子出库单均为 `Pending` 时可取消） | 无 |
+| **客户订单** | `POST /shop/orders/{id}/sub-orders/{subOrderId}/confirm-receipt` | 客户 | 客户确认签收指定在途子出库单（`InTransit` → `Completed`） | 无 |
+| **客户订单** | `POST /shop/orders/{id}/confirm-receipt` | 客户 | 客户确认签收本人订单下全部在途子出库单（`InTransit` → `Completed`） | 无 |
 | **后台管理** | `GET /customer-orders` | 后台员工 | 后台查看全部客户主订单与收货信息 | Query: `?status=&keyword=`（支持按客户单号/客户名/收货人/手机号模糊搜） |
 | **后台管理** | `GET /customer-orders/{id}` | 后台员工 | 后台查看单笔客户主订单详情（含关联子出库单） | 无 |
 
@@ -377,6 +379,8 @@
    * 库存锁定（`availableQty - qty`、`lockedQty + qty`）、`Lock` 流水、低库存告警（`ReceiveLowStockAlert`）及大屏新单推送（`ReceiveNewOrder`）均与后台手工创建出库单完全一致。
 
 2. **客户主订单状态推导（由全部子出库单实时聚合）**：
+
+   * 子出库单在途流转说明：仓库在大屏/后台点击「确认出库」后，子出库单进入 `InTransit`（商城子单显示「配送中」）；此时若所有子单均未完成，主单 `status` 仍为 `Pending`，但 `canCancel=false`（已发货不可取消）。全部子单 `Completed` 后主单变为 `Completed`。客户可在商城「我的订单」点击子单上的「确认签收」（或一键签收全部在途子单）触发 `InTransit → Completed`，仓库大屏点击「确认签收」同样有效。
 
    | 子出库单状态组合 | 客户主订单 `status` | `canCancel` |
    | --- | --- | --- |
