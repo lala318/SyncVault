@@ -18,7 +18,6 @@ namespace SyncVault.Api.Services;
 /// </summary>
 public class CustomerOrderService(
     AppDbContext db,
-    OrderService orderService,
     IHubContext<InventoryHub> hub,
     ILogger<CustomerOrderService> logger)
 {
@@ -334,48 +333,54 @@ public class CustomerOrderService(
     }
 
     // ───────────── 客户确认签收（在途子出库单 InTransit → Completed） ─────────────
-    /// <summary>签收指定子出库单；subOrderId 为 null 时签收该主订单下所有在途（InTransit）子出库单。</summary>
+    /// <summary>单事务签收指定子出库单；subOrderId 为 null 时原子签收该主订单下所有在途（InTransit）子出库单。</summary>
     public async Task<CustomerOrderDto> ConfirmReceiptByCustomerAsync(int customerId, int id, int? subOrderId = null)
     {
-        var customerOrder = await db.CustomerOrders.AsNoTracking()
-            .Include(co => co.FulfillmentOrders)
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        var customerOrder = await db.CustomerOrders
+            .Include(co => co.FulfillmentOrders).ThenInclude(fo => fo.FromWarehouse)
             .FirstOrDefaultAsync(co => co.Id == id && co.CustomerId == customerId)
             ?? throw BusinessException.NotFound($"订单不存在：{id}");
-
-        var inTransitSubs = customerOrder.FulfillmentOrders
-            .Where(fo => fo.OrderType == OrderType.Outbound && fo.Status == OrderStatus.InTransit)
-            .OrderBy(fo => fo.Id)
-            .ToList();
 
         List<Order> targets;
         if (subOrderId.HasValue)
         {
-            var sub = customerOrder.FulfillmentOrders.FirstOrDefault(fo => fo.Id == subOrderId.Value);
-            if (sub is null)
-                throw BusinessException.NotFound($"子出库单不存在或不属于该订单：{subOrderId.Value}");
+            var sub = customerOrder.FulfillmentOrders.FirstOrDefault(fo => fo.Id == subOrderId.Value)
+                      ?? throw BusinessException.NotFound($"子出库单不存在或不属于该订单：{subOrderId.Value}");
             if (sub.OrderType != OrderType.Outbound || sub.Status != OrderStatus.InTransit)
                 throw BusinessException.BadRequest("仅「配送中（在途）」状态的子出库单可以确认签收");
-
-            var matched = inTransitSubs.FirstOrDefault(fo => fo.Id == subOrderId.Value);
-            targets = matched is null ? new List<Order>() : new List<Order> { matched };
+            targets = [sub];
         }
         else
         {
-            if (inTransitSubs.Count == 0)
+            targets = customerOrder.FulfillmentOrders
+                .Where(fo => fo.OrderType == OrderType.Outbound && fo.Status == OrderStatus.InTransit)
+                .OrderBy(fo => fo.Id)
+                .ToList();
+            if (targets.Count == 0)
                 throw BusinessException.BadRequest("当前订单没有处于「配送中（在途）」状态的子出库单，无法确认签收");
-            targets = inTransitSubs;
         }
 
+        // 出库单库存已在「确认出库（Pending → InTransit）」时核销，签收仅流转单据状态
+        var now = DateTime.Now;
+        var notifiedSubs = new List<(int SubOrderId, string SubOrderNo, int WarehouseId, string WarehouseName)>(targets.Count);
         foreach (var target in targets)
         {
-            // 复用核心状态机：OutBound InTransit→Completed 不再变动库存，自动聚合主订单状态并推送 SignalR
-            await orderService.ChangeStatusAsync(target.Id, new ChangeStatusRequest
-            {
-                TargetStatus = OrderStatus.Completed,
-                OperatorId = 0
-            });
+            target.Status = OrderStatus.Completed;
+            target.UpdatedAt = now;
+            if (target.FromWarehouseId is int wid)
+                notifiedSubs.Add((target.Id, target.OrderNo, wid, target.FromWarehouse?.Name ?? string.Empty));
         }
 
+        var allStatuses = customerOrder.FulfillmentOrders.Select(fo => fo.Status).ToList();
+        customerOrder.Status = DeriveStatus(allStatuses);
+        customerOrder.UpdatedAt = now;
+
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        await NotifyReceiptConfirmedAsync(customerOrder, CanCancel(allStatuses), notifiedSubs);
         return await GetByCustomerAsync(customerId, id);
     }
 
@@ -543,6 +548,42 @@ public class CustomerOrderService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "SignalR 推送客户取消订单失败：{OrderNo}", customerOrder.OrderNo);
+        }
+    }
+
+    private async Task NotifyReceiptConfirmedAsync(
+        CustomerOrder customerOrder,
+        bool canCancel,
+        List<(int SubOrderId, string SubOrderNo, int WarehouseId, string WarehouseName)> subs)
+    {
+        try
+        {
+            foreach (var sub in subs)
+            {
+                await hub.Clients.Group(InventoryHub.WarehouseGroup(sub.WarehouseId))
+                    .SendAsync("ReceiveOrderStatusChanged", sub.SubOrderId, OrderStatus.Completed.ToString());
+            }
+
+            var last = subs.LastOrDefault();
+            var payload = new CustomerOrderStatusChangedPayload
+            {
+                CustomerOrderId = customerOrder.Id,
+                CustomerOrderNo = customerOrder.OrderNo,
+                Status = customerOrder.Status,
+                CanCancel = canCancel,
+                SubOrderId = last.SubOrderId,
+                SubOrderNo = last.SubOrderNo ?? string.Empty,
+                SubOrderStatus = OrderStatus.Completed,
+                WarehouseId = last.WarehouseId,
+                WarehouseName = last.WarehouseName ?? string.Empty,
+                UpdatedAt = customerOrder.UpdatedAt
+            };
+            await hub.Clients.Group(InventoryHub.CustomerGroup(customerOrder.CustomerId))
+                .SendAsync("ReceiveCustomerOrderStatusChanged", payload);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "SignalR 推送客户确认签收失败：{OrderNo}", customerOrder.OrderNo);
         }
     }
 }

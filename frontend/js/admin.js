@@ -529,8 +529,8 @@
           ['商品明细', itemsTextList(order)]
         ]) + '<div class="confirm-note is-info">' + icon('info') +
           '<span>' + (isTransfer
-            ? '签收后将核销发出仓的在途锁定，并把商品数量计入收货仓的可用库存。'
-            : '签收后将核销在途锁定，完成本次出库。') + '</span></div>'
+            ? '发货仓锁定库存已在发货时核销；签收后将把商品数量计入收货仓的可用库存。'
+            : '库存已在出库时核销；确认签收仅标记单据完成，不再变动仓库库存。') + '</span></div>'
       };
     } else if (action === 'cancel') {
       targetStatus = 'Cancelled';

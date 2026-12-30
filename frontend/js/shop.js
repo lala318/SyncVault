@@ -1561,6 +1561,7 @@
         var oid = Number(b.getAttribute('data-cancel-order'));
         confirmDialog('确认取消订单', '取消后系统将释放所有仓库为该订单锁定的库存，且不可恢复。确认取消该订单吗？', '确认取消').then(function (ok) {
           if (!ok) return;
+          markSelfOrderMutation(oid);
           request('POST', '/shop/orders/' + oid + '/cancel')
             .then(function () { toast('订单已取消，锁定库存已释放', 'success'); loadOrders(); refreshPendingOrderCount(); loadCatalog(); })
             .catch(function (err) { toast(err.message || '取消失败', 'error'); loadOrders(); });
@@ -1572,15 +1573,19 @@
         var oid = Number(b.getAttribute('data-sign-oid'));
         var sid = Number(b.getAttribute('data-sign-sub'));
         var whName = b.getAttribute('data-sign-wh') || '发货仓';
-        confirmDialog('确认签收', '请确认您已收到「' + whName + '」发出的该子订单货物。签收后子出库单将由「配送中」变为「已完成」，且不可撤销。', '确认签收').then(function (ok) {
+        confirmDialog('确认签收', '请确认您已收到「' + esc(whName) + '」发出的该子订单货物。签收后子出库单将由「配送中」变为「已完成」，且不可撤销。', '确认签收').then(function (ok) {
           if (!ok) return;
           b.disabled = true;
+          markSelfOrderMutation(oid);
           request('POST', '/shop/orders/' + oid + '/sub-orders/' + sid + '/confirm-receipt')
-            .then(function () {
-              toast('签收成功，子出库单已完成', 'success');
+            .then(function (updated) {
+              var msg = (updated && updated.status === 'Completed')
+                ? '签收成功，订单已全部完成'
+                : '签收成功，子出库单已完成';
+              toast(msg, 'success');
               loadOrders(); refreshPendingOrderCount();
             })
-            .catch(function (err) { toast(err.message || '签收失败', 'error'); loadOrders(); });
+            .catch(function (err) { b.disabled = false; toast(err.message || '签收失败', 'error'); loadOrders(); });
         });
       };
     });
@@ -1590,12 +1595,16 @@
         confirmDialog('确认签收全部在途货物', '确认已收到该订单所有运输中的包裹吗？签收后全部在途子出库单将变为「已完成」。', '全部签收').then(function (ok) {
           if (!ok) return;
           b.disabled = true;
+          markSelfOrderMutation(oid);
           request('POST', '/shop/orders/' + oid + '/confirm-receipt')
-            .then(function () {
-              toast('签收成功，订单已完成', 'success');
+            .then(function (updated) {
+              var msg = (updated && updated.status === 'Completed')
+                ? '签收成功，订单已全部完成'
+                : '在途包裹已全部签收，其余子单待仓库出库';
+              toast(msg, 'success');
               loadOrders(); refreshPendingOrderCount();
             })
-            .catch(function (err) { toast(err.message || '签收失败', 'error'); loadOrders(); });
+            .catch(function (err) { b.disabled = false; toast(err.message || '签收失败', 'error'); loadOrders(); });
         });
       };
     });
@@ -1605,7 +1614,7 @@
         request('POST', '/shop/demo/sub-status', { body: { orderId: oid, subOrderId: sid, status: st } })
           .then(function () {
             loadOrders(); refreshPendingOrderCount();
-            if (st === 'InTransit') loadCatalog();
+            if (st === 'Cancelled') loadCatalog();
             toast(st === 'InTransit' ? '模拟出库成功，子单已进入配送中' : '子出库单状态已模拟流转', 'success');
           })
           .catch(function (err) { toast(err.message, 'error'); });
@@ -1614,6 +1623,16 @@
   }
 
   /* ===================== SignalR 客户实时推送 ===================== */
+  var recentSelfOrderMutations = {};
+  function markSelfOrderMutation(orderId) {
+    recentSelfOrderMutations[orderId] = Date.now();
+    setTimeout(function () { delete recentSelfOrderMutations[orderId]; }, 3500);
+  }
+  function isRecentSelfMutation(orderId) {
+    var ts = recentSelfOrderMutations[orderId];
+    return ts && (Date.now() - ts) < 3500;
+  }
+
   function connectSignalR() {
     if (state.mode !== 'api' || !state.token || !window.signalR) {
       document.getElementById('realtimeState').textContent = window.signalR ? '未连接' : '客户端库未加载';
@@ -1635,6 +1654,7 @@
       });
     }
     conn.on('ReceiveCustomerOrderStatusChanged', function (payload) {
+      if (payload && isRecentSelfMutation(payload.customerOrderId)) return;
       toast('订单 ' + (payload.customerOrderNo || '') + ' 状态更新：' + ((STATUS_META[payload.status] || {}).label || payload.status), 'success');
       if (state.view === 'orders' && state.user) loadOrders();
       refreshPendingOrderCount();

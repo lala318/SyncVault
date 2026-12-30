@@ -387,8 +387,8 @@
    | 全部为 `Pending` | `Pending`（待处理） | `true` |
    | 全部为 `Completed` | `Completed`（已完成） | `false` |
    | 全部为 `Cancelled` | `Cancelled`（已取消） | `false` |
-   | 至少 1 张 `Completed`，且存在 `Pending` 或 `Cancelled` | `PartialCompleted`（部分已出库） | `false` |
-   | 无 `Completed`，同时存在 `Pending` 与 `Cancelled` | `Pending`（待处理） | `false` |
+   | 至少 1 张 `Completed`，且存在 `Pending` / `InTransit` / `Cancelled` | `PartialCompleted`（部分已出库） | `false` |
+   | 无 `Completed`，存在 `InTransit` 或同时存在 `Pending` 与 `Cancelled` | `Pending`（待处理） | `false` |
 
 3. **客户取消订单规则**：
    * 仅当客户主单归属当前登录客户、且**所有关联子出库单均为 `Pending`** 时允许调用 `POST /api/shop/orders/{id}/cancel`；否则返回 **400**。

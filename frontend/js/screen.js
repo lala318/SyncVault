@@ -295,6 +295,9 @@
       if (w.id === state.warehouseId) return;
       var count = 0;
       state.orders.forEach(function (o) {
+        // 跨仓红点仅提醒「待处理作业」与「调拨在途待本仓签收」，
+        // 排除已发出的在途出库单（正等待外部客户签收，非仓内待办），避免红点误报常亮
+        if (o.orderType === 'Outbound' && o.status === 'InTransit') return;
         if (taskActionFor(o, w.id)) count += 1;
       });
       if (count > 0) alerts.push({ warehouse: w, count: count });
@@ -499,8 +502,8 @@
       loadingText: '正在签收…',
       html: summary + '<div class="confirm-note is-info">' + icon('info') +
         '<span>' + (isTransfer
-          ? '签收后将核销在途锁定，并把商品数量计入「' + esc(order.toWarehouseName || '收货仓') + '」的可用库存。'
-          : '签收后将核销在途锁定，完成本次出库。') + '</span></div>'
+          ? '发货仓锁定库存已在发货时核销；签收后将把商品数量计入「' + esc(order.toWarehouseName || '收货仓') + '」的可用库存。'
+          : '库存已在出库时核销；确认签收仅标记单据完成，不再变动仓库库存。') + '</span></div>'
     };
   }
 
@@ -669,9 +672,19 @@
     setTimeout(function () { card.classList.remove('is-new'); }, 4200);
   }
 
+  var recentStatusEvents = {};
+
   function handleStatusChanged(orderId, newStatus) {
     var pendingMutation = recentMutations[orderId];
     if (pendingMutation && pendingMutation.target === newStatus) return;
+
+    // 订阅全仓分组后，调拨单涉及两仓会收到两次同事件，短时去重避免重复弹窗与双倍请求
+    var dedupKey = orderId + ':' + newStatus;
+    var now = Date.now();
+    if (recentStatusEvents[dedupKey] && (now - recentStatusEvents[dedupKey]) < 1500) return;
+    recentStatusEvents[dedupKey] = now;
+    setTimeout(function () { delete recentStatusEvents[dedupKey]; }, 2000);
+
     var order = findOrder(orderId);
     if (order && involves(order, state.warehouseId)) {
       var label = (SV.ORDER_STATUS[newStatus] || {}).label || newStatus;
